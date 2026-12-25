@@ -77,7 +77,7 @@ export function Layout() {
             Google SWE (Python)
           </div>
           <div className="mt-1 text-[11px] text-[#6b7280]">
-            Milestone 1 Foundation
+            Python • DSA • SWE Ready
           </div>
         </div>
       </div>

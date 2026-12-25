@@ -79,7 +79,17 @@ npm --prefix frontend run build
 - [x] **Milestone 4 — Coding Playground & Evaluation:** Monaco Editor (`@monaco-editor/react`), isolated Pyodide Web Worker (`frontend/public/pyodide.worker.js`) with configurable timeout termination/recovery (zero server-side code execution), Run / Reset / custom stdin / execution timing (ms) / presets, one-click "Run in Playground" from lessons, and full sample + hidden test-case grading inside Problem Detail connected directly to SQLite submissions, streaks, mistakes, and spaced revision.
 - [x] **Milestone 5 — Revision, Analytics & Career Prep:** Manual SM-2 revision scheduling & deletion, manual mistake logging & resolve/reopen toggles, Python & DSA category mastery rollups, problem accuracy by difficulty (Easy/Medium/Hard), independent vs hinted accepted solve ratio, weakest-topic ranking, persistent career track notes, and an interactive timed **Mock Interview Workspace** (30m/45m countdown, self-rubric checklist, saved debriefs) across all 5 round types.
 - [x] **Milestone 6 — Optional AI Personal Tutor:** Secure server-side multi-provider LLM adapter (`GEMINI_API_KEY` from `.env`, plus OpenAI-compatible, Anthropic, and local Ollama — zero secrets ever sent to the frontend), all **12 Socratic mentor modes**, DB grounding (topic / problem / weakest topics), explicit **AI Supplementary** vs **Verified Curriculum** source badges, persistent `ai_conversations` threads, graceful offline guidance without an API key, and strict zero-auto-mastery rule.
-- [ ] **Milestone 7 — QA, Polish & Documentation:** Full E2E verification, bug fixes, responsive polish.
+- [x] **Milestone 7 — QA, Polish & Documentation:** Secret-hygiene audit (`0` leaks across `frontend/` and `backend/`), live Uvicorn HTTP E2E sweep across every API route, clean `backend/academy.db` inventory check (`19` Python chapters / `108` topics, `16` DSA modules / `91` topics, `21` curated problems, `6` mini-projects, `33` checklist items, `14` career tracks & mock rounds, `0%` honest initial progress), UI polish, `22/22` pytest checks, and clean TypeScript/Vite production build.
+
+## Content & Quality Inventory
+
+| Area | Seeded Content |
+| --- | --- |
+| Python Mastery Academy | 19 canonical handbook chapters • 108 interactive topic units • 11 stdlib modules + built-ins • 33 checklist items • 6 mini-projects • 14 official Python 3 docs links |
+| DSA Academy | 15 core modules + Module 16 advanced extensions • 91 intuition-first lessons with dry-run player & brute-force vs optimal comparisons |
+| Practice Arena | 21 original Easy/Medium/Hard problems with visible + hidden tests (all reference solutions verified by pytest), 3 progressive hints, saved notes |
+| Career Preparation | 9 SWE tracks + 5 mock interview round types with 30m/45m countdown workspace & saved debriefs |
+| AI Personal Tutor | 12 Socratic mentor modes • Gemini / OpenAI-compat / Anthropic / Ollama • server `.env` only • graceful offline guidance |
 
 ---
 
