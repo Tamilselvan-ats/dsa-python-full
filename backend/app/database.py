@@ -5,15 +5,20 @@ from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from app.config import settings
 
 
-connect_args = {"check_same_thread": False} if settings.database_url.startswith("sqlite") else {}
+db_url = settings.normalized_database_url
+is_sqlite = settings.is_sqlite
 
-engine = create_engine(
-    settings.database_url,
-    connect_args=connect_args,
-    future=True,
-)
+engine_kwargs: dict = {"future": True}
+if is_sqlite:
+    engine_kwargs["connect_args"] = {"check_same_thread": False}
+else:
+    # Serverless Postgres (e.g. Neon) may close idle connections when scaling to zero.
+    engine_kwargs["pool_pre_ping"] = True
+    engine_kwargs["pool_recycle"] = 300
 
-if settings.database_url.startswith("sqlite"):
+engine = create_engine(db_url, **engine_kwargs)
+
+if is_sqlite:
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, _connection_record):
         cursor = dbapi_connection.cursor()

@@ -22,6 +22,7 @@ class Settings(BaseSettings):
     api_prefix: str = "/api/v1"
     database_url: str = f"sqlite:///{(BACKEND_ROOT / 'academy.db').as_posix()}"
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
+    cors_origin_regex: str = ""
 
     # Optional AI Tutor configuration (server-side only)
     ai_provider: str = "gemini"
@@ -36,8 +37,22 @@ class Settings(BaseSettings):
     ollama_model: str = "llama3.1"
 
     @property
+    def normalized_database_url(self) -> str:
+        """Normalize Postgres URLs (e.g. Neon) to use the psycopg v3 SQLAlchemy driver."""
+        url = self.database_url.strip()
+        if url.startswith("postgres://"):
+            return "postgresql+psycopg://" + url[len("postgres://") :]
+        if url.startswith("postgresql://"):
+            return "postgresql+psycopg://" + url[len("postgresql://") :]
+        return url
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.normalized_database_url.startswith("sqlite")
+
+    @property
     def cors_origin_list(self) -> list[str]:
-        return [o.strip() for o in self.cors_origins.split(",") if o.strip()]
+        return [o.strip().rstrip("/") for o in self.cors_origins.split(",") if o.strip()]
 
     def provider_configured(self, provider: str | None = None) -> bool:
         target = (provider or self.ai_provider).lower().strip()

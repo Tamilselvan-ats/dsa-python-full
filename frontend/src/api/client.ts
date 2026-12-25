@@ -23,7 +23,13 @@ import type {
   TutorStatus,
 } from "../types";
 
-const BASE = "/api/v1";
+function resolveApiBase(): string {
+  const configured = (import.meta.env.VITE_API_BASE_URL ?? "").trim().replace(/\/+$/, "");
+  if (!configured) return "/api/v1";
+  return configured.endsWith("/api/v1") ? configured : `${configured}/api/v1`;
+}
+
+const BASE = resolveApiBase();
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {

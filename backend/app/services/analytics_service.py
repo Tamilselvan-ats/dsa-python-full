@@ -135,12 +135,16 @@ def get_dashboard_summary(db: Session) -> dict:
         .scalar()
         or 0
     )
+    now_utc = utcnow()
+    today_start = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+    tomorrow_start = today_start + timedelta(days=1)
     today_accepted_problems = (
         db.query(func.count(func.distinct(Submission.problem_id)))
         .filter(
             Submission.is_accepted.is_(True),
             Submission.problem_id.is_not(None),
-            func.date(Submission.created_at) == today_str,
+            Submission.created_at >= today_start,
+            Submission.created_at < tomorrow_start,
         )
         .scalar()
         or 0
