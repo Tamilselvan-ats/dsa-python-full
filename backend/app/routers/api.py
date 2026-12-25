@@ -11,6 +11,7 @@ from app.content.python.registry import (
 )
 from app.database import get_db
 from app.models import (
+    AIConversation,
     AppSetting,
     AssessmentAttempt,
     CareerItem,
@@ -55,7 +56,9 @@ from app.schemas import (
     TopicProgressUpdateIn,
     TopicSummaryOut,
     TrackOut,
+    TutorChatIn,
 )
+from app.services.ai_tutor import MENTOR_MODES, MODE_MAP, generate_tutor_reply
 from app.services.analytics_service import (
     get_analytics_summary,
     get_dashboard_summary,
@@ -1061,8 +1064,137 @@ def tutor_status(db: Session = Depends(get_db)) -> dict[str, Any]:
         "mentor_strictness": setting.mentor_strictness if setting else "balanced",
         "key_storage": "server_env_only",
         "core_platform_works_without_ai": True,
-        "interactive_chat_milestone": "Milestone 6",
+        "interactive_chat_milestone": "Active",
         **provider_status,
+    }
+
+
+@router.get("/tutor/modes")
+def tutor_modes() -> list[dict[str, str]]:
+    return [
+        {"id": m["id"], "label": m["label"], "description": m["description"]}
+        for m in MENTOR_MODES
+    ]
+
+
+@router.get("/tutor/conversations")
+def list_tutor_conversations(db: Session = Depends(get_db)) -> list[dict[str, Any]]:
+    rows = (
+        db.query(AIConversation)
+        .order_by(AIConversation.updated_at.desc())
+        .limit(30)
+        .all()
+    )
+    out = []
+    for c in rows:
+        msgs = list(c.messages or [])
+        preview = msgs[0]["content"][:80] if msgs else "(empty)"
+        out.append(
+            {
+                "id": c.id,
+                "mode": c.mode,
+                "context_type": c.context_type,
+                "context_slug": c.context_slug,
+                "message_count": len(msgs),
+                "preview": preview,
+                "updated_at": c.updated_at.isoformat(),
+            }
+        )
+    return out
+
+
+@router.get("/tutor/conversations/{conv_id}")
+def get_tutor_conversation(conv_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    conv = db.query(AIConversation).filter(AIConversation.id == conv_id).first()
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    return {
+        "id": conv.id,
+        "mode": conv.mode,
+        "context_type": conv.context_type,
+        "context_slug": conv.context_slug,
+        "messages": list(conv.messages or []),
+        "updated_at": conv.updated_at.isoformat(),
+    }
+
+
+@router.delete("/tutor/conversations/{conv_id}")
+def delete_tutor_conversation(conv_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    conv = db.query(AIConversation).filter(AIConversation.id == conv_id).first()
+    if conv is None:
+        raise HTTPException(status_code=404, detail="Conversation not found")
+    db.delete(conv)
+    db.commit()
+    return {"deleted": True, "id": conv_id}
+
+
+@router.post("/tutor/chat")
+def tutor_chat(payload: TutorChatIn, db: Session = Depends(get_db)) -> dict[str, Any]:
+    mode = payload.mode if payload.mode in MODE_MAP else "explain_simpler"
+
+    conv: AIConversation | None = None
+    if payload.conversation_id is not None:
+        conv = (
+            db.query(AIConversation)
+            .filter(AIConversation.id == payload.conversation_id)
+            .first()
+        )
+    if conv is None:
+        conv = AIConversation(
+            mode=mode,
+            context_type=payload.context_type,
+            context_slug=payload.context_slug,
+            messages=[],
+        )
+        db.add(conv)
+        db.flush()
+
+    full_user_msg = payload.message.strip()
+    if payload.code_snippet and payload.code_snippet.strip():
+        full_user_msg += f"\n\n```python\n{payload.code_snippet.strip()}\n```"
+
+    history_for_model = [
+        {"role": m["role"], "content": m["content"]}
+        for m in (conv.messages or [])
+        if m.get("role") in ("user", "assistant")
+    ]
+
+    result = generate_tutor_reply(
+        db,
+        mode=mode,
+        history=history_for_model,
+        user_message=full_user_msg,
+        context_type=payload.context_type or conv.context_type,
+        context_slug=payload.context_slug or conv.context_slug,
+    )
+
+    now_iso = datetime.now(UTC).isoformat()
+    msgs = list(conv.messages or [])
+    msgs.append({"role": "user", "content": full_user_msg, "mode": mode, "created_at": now_iso})
+    msgs.append(
+        {
+            "role": "assistant",
+            "content": result["reply"],
+            "mode": mode,
+            "source_label": result["source_label"],
+            "used_live_ai": result["used_live_ai"],
+            "provider": result["provider"],
+            "model": result["model"],
+            "verified_curriculum_refs": result["verified_curriculum_refs"],
+            "created_at": now_iso,
+        }
+    )
+    conv.messages = msgs
+    conv.mode = mode
+    conv.updated_at = datetime.now(UTC)
+    db.commit()
+    db.refresh(conv)
+
+    return {
+        "conversation_id": conv.id,
+        "mode": conv.mode,
+        "messages": list(conv.messages or []),
+        "latest": msgs[-1],
     }
 
 

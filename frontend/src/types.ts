@@ -424,6 +424,48 @@ export interface TutorStatus {
   }>;
 }
 
+export interface TutorMode {
+  id: string;
+  label: string;
+  description: string;
+}
+
+export interface TutorMessage {
+  role: "user" | "assistant";
+  content: string;
+  mode: string;
+  source_label?: "ai_supplementary" | "offline_guidance" | "provider_error_fallback";
+  used_live_ai?: boolean;
+  provider?: string;
+  model?: string;
+  verified_curriculum_refs?: Array<{
+    type: string;
+    slug: string;
+    title: string;
+    source: string;
+  }>;
+  created_at: string;
+}
+
+export interface TutorConversationSummary {
+  id: number;
+  mode: string;
+  context_type: string | null;
+  context_slug: string | null;
+  message_count: number;
+  preview: string;
+  updated_at: string;
+}
+
+export interface TutorConversationDetail {
+  id: number;
+  mode: string;
+  context_type: string | null;
+  context_slug: string | null;
+  messages: TutorMessage[];
+  updated_at: string;
+}
+
 export interface AppSettings {
   active_track: "python" | "dsa" | "career";
   daily_lesson_target: number;

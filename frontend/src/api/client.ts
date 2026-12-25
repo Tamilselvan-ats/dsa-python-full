@@ -16,6 +16,10 @@ import type {
   TopicAssessResponse,
   TopicDetail,
   TopicProgressResponse,
+  TutorConversationDetail,
+  TutorConversationSummary,
+  TutorMessage,
+  TutorMode,
   TutorStatus,
 } from "../types";
 
@@ -158,6 +162,29 @@ export const api = {
     }),
   analytics: () => request<AnalyticsData>("/analytics"),
   tutorStatus: () => request<TutorStatus>("/tutor/status"),
+  tutorModes: () => request<TutorMode[]>("/tutor/modes"),
+  tutorConversations: () => request<TutorConversationSummary[]>("/tutor/conversations"),
+  tutorConversation: (id: number) =>
+    request<TutorConversationDetail>(`/tutor/conversations/${id}`),
+  deleteTutorConversation: (id: number) =>
+    request(`/tutor/conversations/${id}`, { method: "DELETE" }),
+  tutorChat: (payload: {
+    mode: string;
+    message: string;
+    code_snippet?: string;
+    conversation_id?: number | null;
+    context_type?: string | null;
+    context_slug?: string | null;
+  }) =>
+    request<{
+      conversation_id: number;
+      mode: string;
+      messages: TutorMessage[];
+      latest: TutorMessage;
+    }>("/tutor/chat", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   settings: () => request<AppSettings>("/settings"),
   updateSettings: (payload: Partial<AppSettings>) =>
     request<AppSettings>("/settings", {

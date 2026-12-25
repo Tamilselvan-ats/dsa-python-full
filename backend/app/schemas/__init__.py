@@ -269,3 +269,12 @@ class ImportBackupIn(BaseModel):
     mistakes: list[dict[str, Any]] = Field(default_factory=list)
     revision_items: list[dict[str, Any]] = Field(default_factory=list)
     user_notes: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class TutorChatIn(BaseModel):
+    mode: str = Field(default="explain_simpler", max_length=60)
+    message: str = Field(min_length=1, max_length=4000)
+    code_snippet: str | None = Field(default=None, max_length=8000)
+    conversation_id: int | None = None
+    context_type: str | None = Field(default=None, max_length=40)
+    context_slug: str | None = Field(default=None, max_length=120)
