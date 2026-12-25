@@ -1,0 +1,88 @@
+# Personal Coding Academy — Python + DSA + SWE Preparation
+
+A full-stack personal programming education platform combining a concept-first **19-chapter Python Mastery Academy** (anchored to *The Python Foundations & Language Mastery Handbook*), a **15+ module DSA Academy**, an **isolated browser-based Python coding playground** (Pyodide + Web Worker), **spaced revision**, **career preparation tracks**, and an **optional server-side AI tutor**.
+
+---
+
+## Architecture
+
+- **Backend:** Python, FastAPI, Pydantic, SQLAlchemy ORM, SQLite (`backend/academy.db`).
+- **Frontend:** React 19, TypeScript, Vite, Tailwind CSS v4, dark charcoal/black theme with restrained yellow accent (`#FACC15`).
+- **Code Execution (Milestone 4):** Monaco Editor + Pyodide inside an isolated Web Worker with configurable timeout guard. Learner code never runs on the FastAPI server.
+- **Optional AI Tutor (Milestone 6):** Server-side adapter reading API keys strictly from repo-root `.env` (`GEMINI_API_KEY`, etc.). Zero secrets are ever sent to the frontend or stored in `localStorage`. The complete core platform works without any API key.
+
+```text
+dsa-python-full/
+├── backend/
+│   ├── app/
+│   │   ├── config.py          # Pydantic Settings (.env, server-side only)
+│   │   ├── database.py        # SQLAlchemy + SQLite PRAGMA foreign_keys
+│   │   ├── main.py            # FastAPI entrypoint + startup DB init/seed
+│   │   ├── models/            # Normalized ORM schema
+│   │   ├── schemas/           # Pydantic API models
+│   │   ├── routers/api.py     # REST endpoints (/api/v1/*)
+│   │   ├── services/          # mastery_engine, seeder, analytics_service
+│   │   └── content/           # Canonical Python, DSA & career curriculum seeds
+│   ├── tests/                 # pytest test suite
+│   └── requirements.txt
+├── frontend/
+│   └── src/                   # React + TS UI (all 10 connected sections)
+├── docs/                      # Drop Python_Foundations_and_Language_Mastery_Handbook.docx here
+├── .env.example
+└── README.md
+```
+
+---
+
+## Quick Start (Windows PowerShell)
+
+### 1. Environment Configuration
+Copy `.env.example` to `.env` (already present if initialized) and optionally configure `GEMINI_API_KEY` for Milestone 6 AI tutoring. Leave it blank to run strictly offline of AI APIs.
+
+### 2. Backend Setup & Run
+```powershell
+# Create virtual environment (if not already created)
+python -m venv backend\.venv
+
+# Install dependencies
+backend\.venv\Scripts\python.exe -m pip install -r backend\requirements.txt
+
+# Run backend API (http://127.0.0.1:8000, Swagger docs at /docs)
+backend\.venv\Scripts\uvicorn.exe app.main:app --app-dir backend --reload --port 8000
+```
+
+> **Note:** On Windows systems where `python` points to a restricted Microsoft Store stub, invoke your installed interpreter directly (e.g. `C:\Users\<you>\AppData\Local\Python\bin\python.exe -m venv backend\.venv`).
+
+### 3. Frontend Setup & Run
+```powershell
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+Open `http://localhost:5173`. Vite proxies `/api` requests to `http://127.0.0.1:8000`.
+
+### 4. Tests & Build Verification
+```powershell
+# Backend tests
+backend\.venv\Scripts\pytest.exe backend\tests -v
+
+# Frontend typecheck & production build
+npm --prefix frontend run build
+```
+
+---
+
+## Milestone Status
+
+- [x] **Milestone 1 — Foundation & Base Platform:** Complete repo architecture, normalized SQLite schema, idempotent curriculum seeding (all 19 canonical Python chapters, 6 mini-projects, 33 checklist items, 15+1 DSA modules, 9 career tracks + 5 mock rounds), evidence-gated mastery engine, FastAPI REST API, React + TS + dark charcoal/yellow UI across all 10 sections, live Dashboard, Settings, JSON backup export/import, and automated pytest checks.
+- [ ] **Milestone 2 — Python Mastery Academy:** Full 6-stage interactive lessons for all 19 chapters, stdlib reference pages, assessments, and 6 mini-projects.
+- [ ] **Milestone 3 — DSA Academy:** Full intuition-first lessons, visual dry-run player, brute-force vs optimal Python, and problem library across Modules 1–16.
+- [ ] **Milestone 4 — Coding Playground & Evaluation:** Monaco Editor + Pyodide Web Worker + timeout guard + automated test-case runner linked to DB progress.
+- [ ] **Milestone 5 — Revision, Analytics & Career Prep:** Enhanced spaced repetition, mistake logging, visual charts/heatmaps, and interactive mock interview workspace.
+- [ ] **Milestone 6 — Optional AI Personal Tutor:** Live backend mentor chat (Gemini + pluggable providers) with all 12 Socratic modes.
+- [ ] **Milestone 7 — QA, Polish & Documentation:** Full E2E verification, bug fixes, responsive polish.
+
+---
+
+## Canonical Handbook Note
+
+Place the original `Python_Foundations_and_Language_Mastery_Handbook.docx` in `docs/` if you want it versioned alongside the repo for cross-checking embedded formatting or diagrams.

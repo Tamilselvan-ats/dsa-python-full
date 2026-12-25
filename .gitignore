@@ -1,0 +1,17 @@
+.env
+venv/
+.venv/
+backend/.venv/
+__pycache__/
+*.pyc
+*.pyo
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+.pytest_cache/
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+.DS_Store
+Thumbs.db

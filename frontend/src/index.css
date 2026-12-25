@@ -1,0 +1,58 @@
+@import "tailwindcss";
+
+@theme {
+  --color-canvas: #0b0b0e;
+  --color-surface: #121217;
+  --color-elevated: #1a1a22;
+  --color-border-subtle: #262631;
+  --color-border-strong: #363646;
+  --color-ink: #f4f4f6;
+  --color-ink-muted: #9ca3af;
+  --color-ink-dim: #6b7280;
+  --color-accent: #facc15;
+  --color-accent-hover: #eab308;
+  --color-accent-soft: rgba(250, 204, 21, 0.12);
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+  }
+
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+
+  ::-webkit-scrollbar-track {
+    background: #0f0f14;
+  }
+
+  ::-webkit-scrollbar-thumb {
+    background: #2b2b36;
+    border-radius: 9999px;
+  }
+
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3d3d4d;
+  }
+}
+
+.card-surface {
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 14px;
+}
+
+.card-elevated {
+  background-color: var(--color-elevated);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 12px;
+}

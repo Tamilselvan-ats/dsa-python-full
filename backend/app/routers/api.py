@@ -1,0 +1,747 @@
+from datetime import UTC, datetime
+from typing import Any
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session, joinedload
+
+from app.config import settings
+from app.database import get_db
+from app.models import (
+    AppSetting,
+    CareerItem,
+    ChecklistItem,
+    MasteryStatus,
+    MiniProject,
+    Mistake,
+    Module,
+    Problem,
+    RevisionItem,
+    StudySession,
+    Submission,
+    Topic,
+    TopicProgress,
+    Track,
+    UserNote,
+)
+from app.schemas import (
+    CareerItemOut,
+    CareerItemUpdateIn,
+    ChecklistItemOut,
+    ChecklistToggleIn,
+    ImportBackupIn,
+    MiniProjectOut,
+    MistakeOut,
+    ModuleDetailOut,
+    ModuleSummaryOut,
+    ProblemDetailOut,
+    ProblemSummaryOut,
+    RevisionItemOut,
+    SettingsOut,
+    SettingsUpdateIn,
+    TopicDetailOut,
+    TopicProgressOut,
+    TopicProgressUpdateIn,
+    TopicSummaryOut,
+    TrackOut,
+)
+from app.services.analytics_service import (
+    get_analytics_summary,
+    get_dashboard_summary,
+)
+from app.services.mastery_engine import (
+    apply_progress_update,
+    apply_revision_rating,
+    evaluate_mastery_eligibility,
+)
+
+router = APIRouter()
+
+
+def _serialize_progress(tp: TopicProgress | None) -> TopicProgressOut:
+    if tp is None:
+        return TopicProgressOut(status=MasteryStatus.NOT_STARTED)
+    return TopicProgressOut(
+        status=tp.status,
+        completed_steps=list(tp.completed_steps or []),
+        best_assessment_score=tp.best_assessment_score,
+        independent_solves=tp.independent_solves,
+        hints_used=tp.hints_used,
+        failed_attempts=tp.failed_attempts,
+        time_spent_seconds=tp.time_spent_seconds,
+        last_studied_at=tp.last_studied_at,
+        mastered_at=tp.mastered_at,
+    )
+
+
+def _serialize_topic_summary(t: Topic) -> TopicSummaryOut:
+    return TopicSummaryOut(
+        id=t.id,
+        slug=t.slug,
+        order_index=t.order_index,
+        title=t.title,
+        summary=t.summary,
+        source_ref=t.source_ref,
+        content_ready=t.content_ready,
+        estimated_minutes=t.estimated_minutes,
+        progress=_serialize_progress(t.progress),
+    )
+
+
+def _serialize_module_summary(m: Module) -> ModuleSummaryOut:
+    topics = m.topics or []
+    total = len(topics)
+    mastered = sum(1 for t in topics if t.progress and t.progress.status == MasteryStatus.MASTERED)
+    in_prog = sum(
+        1
+        for t in topics
+        if t.progress and t.progress.status in (MasteryStatus.IN_PROGRESS, MasteryStatus.PRACTICING)
+    )
+    needs_rev = sum(
+        1 for t in topics if t.progress and t.progress.status == MasteryStatus.NEEDS_REVISION
+    )
+    pct = round((mastered / total) * 100, 1) if total else 0.0
+    return ModuleSummaryOut(
+        id=m.id,
+        slug=m.slug,
+        order_index=m.order_index,
+        code=m.code,
+        title=m.title,
+        summary=m.summary,
+        category=m.category,
+        level=m.level,
+        source_ref=m.source_ref,
+        content_ready=m.content_ready,
+        planned_topics=list(m.planned_topics or []),
+        topic_count=total,
+        mastered_count=mastered,
+        in_progress_count=in_prog,
+        needs_revision_count=needs_rev,
+        progress_percent=pct,
+    )
+
+
+@router.get("/health")
+def health_check(db: Session = Depends(get_db)) -> dict[str, Any]:
+    track_count = db.query(Track).count()
+    return {
+        "status": "ok",
+        "service": settings.app_name,
+        "tracks_loaded": track_count,
+        "ai_default_configured": settings.provider_configured(),
+    }
+
+
+@router.get("/dashboard")
+def dashboard(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return get_dashboard_summary(db)
+
+
+@router.get("/tracks", response_model=list[TrackOut])
+def list_tracks(db: Session = Depends(get_db)) -> list[TrackOut]:
+    tracks = (
+        db.query(Track)
+        .options(
+            joinedload(Track.modules)
+            .joinedload(Module.topics)
+            .joinedload(Topic.progress)
+        )
+        .order_by(Track.order_index.asc())
+        .all()
+    )
+    result: list[TrackOut] = []
+    for tr in tracks:
+        modules = tr.modules or []
+        topics = [t for m in modules for t in (m.topics or [])]
+        mastered = sum(1 for t in topics if t.progress and t.progress.status == MasteryStatus.MASTERED)
+        pct = round((mastered / len(topics)) * 100, 1) if topics else 0.0
+        result.append(
+            TrackOut(
+                slug=tr.slug,
+                title=tr.title,
+                subtitle=tr.subtitle,
+                description=tr.description,
+                order_index=tr.order_index,
+                module_count=len(modules),
+                content_ready_modules=sum(1 for m in modules if m.content_ready),
+                topic_count=len(topics),
+                mastered_count=mastered,
+                progress_percent=pct,
+            )
+        )
+    return result
+
+
+@router.get("/tracks/{track_slug}/modules", response_model=list[ModuleSummaryOut])
+def list_track_modules(track_slug: str, db: Session = Depends(get_db)) -> list[ModuleSummaryOut]:
+    track = db.query(Track).filter(Track.slug == track_slug).first()
+    if track is None:
+        raise HTTPException(status_code=404, detail=f"Track '{track_slug}' not found")
+    modules = (
+        db.query(Module)
+        .options(joinedload(Module.topics).joinedload(Topic.progress))
+        .filter(Module.track_id == track.id)
+        .order_by(Module.order_index.asc())
+        .all()
+    )
+    return [_serialize_module_summary(m) for m in modules]
+
+
+@router.get("/modules/{module_slug}", response_model=ModuleDetailOut)
+def get_module(module_slug: str, db: Session = Depends(get_db)) -> ModuleDetailOut:
+    module = (
+        db.query(Module)
+        .options(joinedload(Module.track), joinedload(Module.topics).joinedload(Topic.progress))
+        .filter(Module.slug == module_slug)
+        .first()
+    )
+    if module is None:
+        raise HTTPException(status_code=404, detail=f"Module '{module_slug}' not found")
+    summary = _serialize_module_summary(module)
+    return ModuleDetailOut(
+        **summary.model_dump(),
+        track_slug=module.track.slug if module.track else "",
+        topics=[_serialize_topic_summary(t) for t in sorted(module.topics, key=lambda x: x.order_index)],
+    )
+
+
+@router.get("/topics/{topic_slug}", response_model=TopicDetailOut)
+def get_topic(topic_slug: str, db: Session = Depends(get_db)) -> TopicDetailOut:
+    topic = (
+        db.query(Topic)
+        .options(joinedload(Topic.module).joinedload(Module.track), joinedload(Topic.progress))
+        .filter(Topic.slug == topic_slug)
+        .first()
+    )
+    if topic is None:
+        raise HTTPException(status_code=404, detail=f"Topic '{topic_slug}' not found")
+    return TopicDetailOut(
+        **_serialize_topic_summary(topic).model_dump(),
+        module_slug=topic.module.slug,
+        module_title=topic.module.title,
+        track_slug=topic.module.track.slug,
+        requires_coding_evidence=topic.requires_coding_evidence,
+        content=topic.content or {},
+    )
+
+
+@router.post("/topics/{topic_slug}/progress")
+def update_topic_progress(
+    topic_slug: str,
+    payload: TopicProgressUpdateIn,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    topic = (
+        db.query(Topic)
+        .options(joinedload(Topic.module).joinedload(Module.track), joinedload(Topic.progress))
+        .filter(Topic.slug == topic_slug)
+        .first()
+    )
+    if topic is None:
+        raise HTTPException(status_code=404, detail=f"Topic '{topic_slug}' not found")
+
+    progress, mastery_granted, blockers = apply_progress_update(
+        db,
+        topic,
+        completed_step=payload.completed_step,
+        time_spent_seconds=payload.time_spent_seconds,
+        independent_solve_delta=payload.independent_solve_delta,
+        hints_used_delta=payload.hints_used_delta,
+        failed_attempt_delta=payload.failed_attempt_delta,
+        request_mastery=payload.request_mastery,
+    )
+    eligible, eligibility_reasons = evaluate_mastery_eligibility(topic, progress)
+    return {
+        "topic_slug": topic.slug,
+        "progress": _serialize_progress(progress).model_dump(),
+        "mastery_granted": mastery_granted,
+        "mastery_eligible": eligible,
+        "mastery_blockers": blockers if payload.request_mastery else eligibility_reasons,
+    }
+
+
+@router.get("/python/mini-projects", response_model=list[MiniProjectOut])
+def list_mini_projects(db: Session = Depends(get_db)) -> list[MiniProjectOut]:
+    items = db.query(MiniProject).order_by(MiniProject.order_index.asc()).all()
+    return [
+        MiniProjectOut(
+            slug=mp.slug,
+            order_index=mp.order_index,
+            title=mp.title,
+            summary=mp.summary,
+            concepts_used=list(mp.concepts_used or []),
+            requirements=list(mp.requirements or []),
+            starter_code=mp.starter_code,
+            status=mp.status,
+            content_ready=mp.content_ready,
+        )
+        for mp in items
+    ]
+
+
+@router.get("/python/checklist", response_model=list[ChecklistItemOut])
+def list_checklist(db: Session = Depends(get_db)) -> list[ChecklistItemOut]:
+    items = db.query(ChecklistItem).order_by(ChecklistItem.order_index.asc()).all()
+    return [
+        ChecklistItemOut(
+            slug=c.slug,
+            group_name=c.group_name,
+            order_index=c.order_index,
+            label=c.label,
+            linked_module_slug=c.linked_module_slug,
+            checked=c.checked,
+            verified_by_evidence=c.verified_by_evidence,
+        )
+        for c in items
+    ]
+
+
+@router.patch("/python/checklist/{slug}", response_model=ChecklistItemOut)
+def toggle_checklist_item(
+    slug: str, payload: ChecklistToggleIn, db: Session = Depends(get_db)
+) -> ChecklistItemOut:
+    item = db.query(ChecklistItem).filter(ChecklistItem.slug == slug).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Checklist item not found")
+    item.checked = payload.checked
+    db.commit()
+    db.refresh(item)
+    return ChecklistItemOut(
+        slug=item.slug,
+        group_name=item.group_name,
+        order_index=item.order_index,
+        label=item.label,
+        linked_module_slug=item.linked_module_slug,
+        checked=item.checked,
+        verified_by_evidence=item.verified_by_evidence,
+    )
+
+
+@router.get("/problems", response_model=list[ProblemSummaryOut])
+def list_problems(
+    difficulty: str | None = Query(default=None),
+    tag: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+) -> list[ProblemSummaryOut]:
+    q = db.query(Problem)
+    if difficulty and difficulty in ("easy", "medium", "hard"):
+        q = q.filter(Problem.difficulty == difficulty)
+    problems = q.order_by(Problem.id.asc()).all()
+    solved_ids = {
+        r[0]
+        for r in db.query(Submission.problem_id)
+        .filter(Submission.is_accepted.is_(True), Submission.problem_id.is_not(None))
+        .all()
+    }
+    attempted_ids = {
+        r[0]
+        for r in db.query(Submission.problem_id)
+        .filter(Submission.problem_id.is_not(None))
+        .all()
+    }
+    out: list[ProblemSummaryOut] = []
+    for p in problems:
+        if tag and tag.lower() not in [t.lower() for t in (p.topic_tags or []) + (p.pattern_tags or [])]:
+            continue
+        out.append(
+            ProblemSummaryOut(
+                slug=p.slug,
+                title=p.title,
+                difficulty=p.difficulty,
+                topic_tags=list(p.topic_tags or []),
+                pattern_tags=list(p.pattern_tags or []),
+                source_type=p.source_type,
+                linked_module_slug=p.linked_module_slug,
+                solved=p.id in solved_ids,
+                attempted=p.id in attempted_ids,
+            )
+        )
+    return out
+
+
+@router.get("/problems/{slug}", response_model=ProblemDetailOut)
+def get_problem(slug: str, db: Session = Depends(get_db)) -> ProblemDetailOut:
+    p = db.query(Problem).filter(Problem.slug == slug).first()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+    solved = (
+        db.query(Submission)
+        .filter(Submission.problem_id == p.id, Submission.is_accepted.is_(True))
+        .first()
+        is not None
+    )
+    attempted = (
+        db.query(Submission).filter(Submission.problem_id == p.id).first() is not None
+    )
+    visible_tests = [tc for tc in (p.test_cases or []) if not tc.get("hidden", False)]
+    return ProblemDetailOut(
+        slug=p.slug,
+        title=p.title,
+        difficulty=p.difficulty,
+        topic_tags=list(p.topic_tags or []),
+        pattern_tags=list(p.pattern_tags or []),
+        source_type=p.source_type,
+        linked_module_slug=p.linked_module_slug,
+        solved=solved,
+        attempted=attempted,
+        description=p.description,
+        input_format=p.input_format,
+        output_format=p.output_format,
+        constraints=list(p.constraints or []),
+        examples=list(p.examples or []),
+        starter_code=p.starter_code,
+        test_cases=visible_tests,
+        hints=list(p.hints or []),
+        time_complexity=p.time_complexity,
+        space_complexity=p.space_complexity,
+        edge_cases=list(p.edge_cases or []),
+        external_links=list(p.external_links or []),
+    )
+
+
+@router.get("/revision")
+def get_revision_centre(db: Session = Depends(get_db)) -> dict[str, Any]:
+    now = datetime.now(UTC)
+    items = (
+        db.query(RevisionItem)
+        .order_by(RevisionItem.priority_boost.desc(), RevisionItem.due_at.asc())
+        .all()
+    )
+    serialized: list[RevisionItemOut] = []
+    for r in items:
+        due = r.due_at.replace(tzinfo=UTC) if r.due_at.tzinfo is None else r.due_at
+        serialized.append(
+            RevisionItemOut(
+                id=r.id,
+                entity_type=r.entity_type,
+                entity_id=r.entity_id,
+                title=r.title,
+                track_slug=r.track_slug,
+                ease_factor=r.ease_factor,
+                interval_days=r.interval_days,
+                repetitions=r.repetitions,
+                priority_boost=r.priority_boost,
+                due_at=r.due_at,
+                last_reviewed_at=r.last_reviewed_at,
+                last_rating=r.last_rating,
+                is_overdue=due <= now,
+            )
+        )
+    mistakes = (
+        db.query(Mistake)
+        .order_by(Mistake.resolved.asc(), Mistake.created_at.desc())
+        .limit(50)
+        .all()
+    )
+    return {
+        "queue": [s.model_dump() for s in serialized],
+        "overdue_count": sum(1 for s in serialized if s.is_overdue),
+        "mistakes": [
+            MistakeOut(
+                id=m.id,
+                topic_id=m.topic_id,
+                problem_id=m.problem_id,
+                category=m.category,
+                description=m.description,
+                fix_note=m.fix_note,
+                resolved=m.resolved,
+                created_at=m.created_at,
+            ).model_dump()
+            for m in mistakes
+        ],
+    }
+
+
+@router.post("/revision/{item_id}/review")
+def review_revision_item(
+    item_id: int, rating: int = Query(ge=1, le=4), db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    item = db.query(RevisionItem).filter(RevisionItem.id == item_id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Revision item not found")
+    updated = apply_revision_rating(db, item, rating)
+    return {
+        "id": updated.id,
+        "interval_days": updated.interval_days,
+        "due_at": updated.due_at.isoformat(),
+        "ease_factor": updated.ease_factor,
+        "repetitions": updated.repetitions,
+    }
+
+
+@router.get("/career", response_model=list[CareerItemOut])
+def list_career_items(db: Session = Depends(get_db)) -> list[CareerItemOut]:
+    items = (
+        db.query(CareerItem)
+        .order_by(CareerItem.item_type.desc(), CareerItem.order_index.asc())
+        .all()
+    )
+    return [
+        CareerItemOut(
+            slug=c.slug,
+            item_type=c.item_type,
+            order_index=c.order_index,
+            title=c.title,
+            summary=c.summary,
+            subtopics=list(c.subtopics or []),
+            status=c.status,
+            notes=c.notes,
+        )
+        for c in items
+    ]
+
+
+@router.patch("/career/{slug}", response_model=CareerItemOut)
+def update_career_item(
+    slug: str, payload: CareerItemUpdateIn, db: Session = Depends(get_db)
+) -> CareerItemOut:
+    item = db.query(CareerItem).filter(CareerItem.slug == slug).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Career item not found")
+    if payload.status is not None:
+        if payload.status not in MasteryStatus.ALL:
+            raise HTTPException(status_code=400, detail="Invalid mastery status")
+        item.status = payload.status
+    if payload.notes is not None:
+        item.notes = payload.notes
+    db.commit()
+    db.refresh(item)
+    return CareerItemOut(
+        slug=item.slug,
+        item_type=item.item_type,
+        order_index=item.order_index,
+        title=item.title,
+        summary=item.summary,
+        subtopics=list(item.subtopics or []),
+        status=item.status,
+        notes=item.notes,
+    )
+
+
+@router.get("/analytics")
+def analytics(db: Session = Depends(get_db)) -> dict[str, Any]:
+    return get_analytics_summary(db)
+
+
+@router.get("/tutor/status")
+def tutor_status(db: Session = Depends(get_db)) -> dict[str, Any]:
+    setting = db.query(AppSetting).filter(AppSetting.id == 1).first()
+    provider_status = settings.public_provider_status()
+    selected_provider = setting.ai_provider if setting else settings.ai_provider
+    selected_model = setting.ai_model if setting else settings.gemini_model
+    return {
+        "available": settings.provider_configured(selected_provider),
+        "selected_provider": selected_provider,
+        "selected_model": selected_model,
+        "mentor_strictness": setting.mentor_strictness if setting else "balanced",
+        "key_storage": "server_env_only",
+        "core_platform_works_without_ai": True,
+        "interactive_chat_milestone": "Milestone 6",
+        **provider_status,
+    }
+
+
+@router.get("/settings", response_model=SettingsOut)
+def get_settings(db: Session = Depends(get_db)) -> SettingsOut:
+    setting = db.query(AppSetting).filter(AppSetting.id == 1).first()
+    if setting is None:
+        setting = AppSetting(id=1)
+        db.add(setting)
+        db.commit()
+        db.refresh(setting)
+    return SettingsOut(
+        active_track=setting.active_track,
+        daily_lesson_target=setting.daily_lesson_target,
+        daily_problem_target=setting.daily_problem_target,
+        daily_minutes_target=setting.daily_minutes_target,
+        pyodide_timeout_ms=setting.pyodide_timeout_ms,
+        ai_provider=setting.ai_provider,
+        ai_model=setting.ai_model,
+        mentor_strictness=setting.mentor_strictness,
+        preferred_target_company=setting.preferred_target_company,
+    )
+
+
+@router.put("/settings", response_model=SettingsOut)
+def update_settings(payload: SettingsUpdateIn, db: Session = Depends(get_db)) -> SettingsOut:
+    setting = db.query(AppSetting).filter(AppSetting.id == 1).first()
+    if setting is None:
+        setting = AppSetting(id=1)
+        db.add(setting)
+    updates = payload.model_dump(exclude_none=True)
+    for field, value in updates.items():
+        setattr(setting, field, value)
+    db.commit()
+    db.refresh(setting)
+    return SettingsOut(
+        active_track=setting.active_track,
+        daily_lesson_target=setting.daily_lesson_target,
+        daily_problem_target=setting.daily_problem_target,
+        daily_minutes_target=setting.daily_minutes_target,
+        pyodide_timeout_ms=setting.pyodide_timeout_ms,
+        ai_provider=setting.ai_provider,
+        ai_model=setting.ai_model,
+        mentor_strictness=setting.mentor_strictness,
+        preferred_target_company=setting.preferred_target_company,
+    )
+
+
+@router.get("/export")
+def export_progress(db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Export all learner progress & preferences as a portable JSON backup (zero secrets)."""
+    setting = db.query(AppSetting).filter(AppSetting.id == 1).first()
+    topic_progress_rows = (
+        db.query(TopicProgress).options(joinedload(TopicProgress.topic)).all()
+    )
+    checklist_rows = db.query(ChecklistItem).all()
+    career_rows = db.query(CareerItem).all()
+    session_rows = db.query(StudySession).all()
+    mistake_rows = db.query(Mistake).all()
+    revision_rows = db.query(RevisionItem).all()
+    note_rows = db.query(UserNote).all()
+
+    return {
+        "version": 1,
+        "exported_at": datetime.now(UTC).isoformat(),
+        "settings": {
+            "active_track": setting.active_track,
+            "daily_lesson_target": setting.daily_lesson_target,
+            "daily_problem_target": setting.daily_problem_target,
+            "daily_minutes_target": setting.daily_minutes_target,
+            "pyodide_timeout_ms": setting.pyodide_timeout_ms,
+            "ai_provider": setting.ai_provider,
+            "ai_model": setting.ai_model,
+            "mentor_strictness": setting.mentor_strictness,
+            "preferred_target_company": setting.preferred_target_company,
+        }
+        if setting
+        else None,
+        "topic_progress": [
+            {
+                "topic_slug": tp.topic.slug,
+                "status": tp.status,
+                "completed_steps": tp.completed_steps or [],
+                "best_assessment_score": tp.best_assessment_score,
+                "independent_solves": tp.independent_solves,
+                "hints_used": tp.hints_used,
+                "failed_attempts": tp.failed_attempts,
+                "time_spent_seconds": tp.time_spent_seconds,
+            }
+            for tp in topic_progress_rows
+            if tp.topic
+        ],
+        "checklist_items": [
+            {"slug": c.slug, "checked": c.checked} for c in checklist_rows
+        ],
+        "career_items": [
+            {"slug": c.slug, "status": c.status, "notes": c.notes} for c in career_rows
+        ],
+        "study_sessions": [
+            {
+                "study_date": s.study_date,
+                "section": s.section,
+                "duration_seconds": s.duration_seconds,
+                "actions_count": s.actions_count,
+                "summary": s.summary,
+            }
+            for s in session_rows
+        ],
+        "mistakes": [
+            {
+                "category": m.category,
+                "description": m.description,
+                "fix_note": m.fix_note,
+                "resolved": m.resolved,
+            }
+            for m in mistake_rows
+        ],
+        "revision_items": [
+            {
+                "entity_type": r.entity_type,
+                "entity_id": r.entity_id,
+                "title": r.title,
+                "track_slug": r.track_slug,
+                "ease_factor": r.ease_factor,
+                "interval_days": r.interval_days,
+                "repetitions": r.repetitions,
+                "priority_boost": r.priority_boost,
+                "due_at": r.due_at.isoformat(),
+            }
+            for r in revision_rows
+        ],
+        "user_notes": [
+            {
+                "entity_type": n.entity_type,
+                "entity_id": n.entity_id,
+                "body": n.body,
+            }
+            for n in note_rows
+        ],
+    }
+
+
+@router.post("/import")
+def import_progress(payload: ImportBackupIn, db: Session = Depends(get_db)) -> dict[str, Any]:
+    restored = {"topic_progress": 0, "checklist_items": 0, "career_items": 0, "settings": False}
+
+    if payload.settings:
+        setting = db.query(AppSetting).filter(AppSetting.id == 1).first()
+        if setting:
+            allowed_keys = {
+                "active_track",
+                "daily_lesson_target",
+                "daily_problem_target",
+                "daily_minutes_target",
+                "pyodide_timeout_ms",
+                "ai_provider",
+                "ai_model",
+                "mentor_strictness",
+                "preferred_target_company",
+            }
+            for k, v in payload.settings.items():
+                if k in allowed_keys and v is not None:
+                    setattr(setting, k, v)
+            restored["settings"] = True
+
+    for row in payload.topic_progress:
+        slug = row.get("topic_slug")
+        if not slug:
+            continue
+        topic = db.query(Topic).filter(Topic.slug == slug).first()
+        if not topic:
+            continue
+        tp = db.query(TopicProgress).filter(TopicProgress.topic_id == topic.id).first()
+        if tp is None:
+            tp = TopicProgress(topic_id=topic.id)
+            db.add(tp)
+        # Never allow blind MASTERED import without recorded score evidence
+        desired_status = row.get("status", MasteryStatus.NOT_STARTED)
+        score = row.get("best_assessment_score")
+        if desired_status == MasteryStatus.MASTERED and (score is None or score < 80):
+            desired_status = MasteryStatus.PRACTICING
+        if desired_status in MasteryStatus.ALL:
+            tp.status = desired_status
+        tp.completed_steps = list(row.get("completed_steps") or [])
+        tp.best_assessment_score = score
+        tp.independent_solves = int(row.get("independent_solves") or 0)
+        tp.hints_used = int(row.get("hints_used") or 0)
+        tp.failed_attempts = int(row.get("failed_attempts") or 0)
+        tp.time_spent_seconds = int(row.get("time_spent_seconds") or 0)
+        restored["topic_progress"] += 1
+
+    for row in payload.checklist_items:
+        item = db.query(ChecklistItem).filter(ChecklistItem.slug == row.get("slug")).first()
+        if item is not None:
+            item.checked = bool(row.get("checked", False))
+            restored["checklist_items"] += 1
+
+    for row in payload.career_items:
+        item = db.query(CareerItem).filter(CareerItem.slug == row.get("slug")).first()
+        if item is not None:
+            status = row.get("status")
+            if status in MasteryStatus.ALL:
+                item.status = status
+            if "notes" in row and row["notes"] is not None:
+                item.notes = str(row["notes"])
+            restored["career_items"] += 1
+
+    db.commit()
+    return {"status": "imported", "restored": restored}

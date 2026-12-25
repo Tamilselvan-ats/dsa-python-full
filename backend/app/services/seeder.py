@@ -1,0 +1,181 @@
+from sqlalchemy.orm import Session
+
+from app.content.seed_data import (
+    CAREER_ITEMS,
+    CHECKLIST_ITEMS,
+    DSA_MODULES,
+    MINI_PROJECTS,
+    PYTHON_CHAPTERS,
+    TRACKS,
+)
+from app.models import (
+    AppSetting,
+    CareerItem,
+    ChecklistItem,
+    MiniProject,
+    Module,
+    Topic,
+    Track,
+)
+
+
+def seed_database(db: Session) -> None:
+    """Idempotently populate canonical curriculum structure and default settings.
+
+    Never overwrites existing learner progress, notes, or user-configured settings.
+    """
+    # 1. Default settings row (id=1)
+    if db.query(AppSetting).filter(AppSetting.id == 1).first() is None:
+        db.add(AppSetting(id=1))
+        db.flush()
+
+    # 2. Tracks
+    track_map: dict[str, Track] = {}
+    for data in TRACKS:
+        track = db.query(Track).filter(Track.slug == data["slug"]).first()
+        if track is None:
+            track = Track(**data)
+            db.add(track)
+            db.flush()
+        else:
+            track.title = data["title"]
+            track.subtitle = data["subtitle"]
+            track.description = data["description"]
+            track.order_index = data["order_index"]
+        track_map[track.slug] = track
+
+    # 3. Python Chapters (1-19) — canonical handbook skeleton
+    py_track = track_map["python"]
+    for ch in PYTHON_CHAPTERS:
+        module = db.query(Module).filter(Module.slug == ch["slug"]).first()
+        if module is None:
+            module = Module(
+                track_id=py_track.id,
+                slug=ch["slug"],
+                order_index=ch["order_index"],
+                code=ch["code"],
+                title=ch["title"],
+                summary=ch["summary"],
+                category=ch["category"],
+                level=ch["level"],
+                source_ref="handbook",
+                content_ready=False,
+                planned_topics=ch["planned_topics"],
+            )
+            db.add(module)
+            db.flush()
+        else:
+            module.title = ch["title"]
+            module.summary = ch["summary"]
+            module.planned_topics = ch["planned_topics"]
+
+        # Ensure planned topic stubs exist honestly with content_ready=False until Milestone 2
+        for idx, topic_title in enumerate(ch["planned_topics"], start=1):
+            topic_slug = f"{ch['slug']}-t{idx:02d}"
+            existing_topic = db.query(Topic).filter(Topic.slug == topic_slug).first()
+            if existing_topic is None:
+                db.add(
+                    Topic(
+                        module_id=module.id,
+                        slug=topic_slug,
+                        order_index=idx,
+                        title=topic_title,
+                        summary=f"Canonical handbook unit under {ch['code']}: {ch['title']}.",
+                        source_ref="handbook",
+                        content_ready=False,
+                        requires_coding_evidence=True,
+                        estimated_minutes=20,
+                        content={},
+                    )
+                )
+
+    # 4. DSA Modules (1-15 + Bonus 16)
+    dsa_track = track_map["dsa"]
+    for slug, code, order_idx, title, category, level, summary, planned_topics in DSA_MODULES:
+        module = db.query(Module).filter(Module.slug == slug).first()
+        if module is None:
+            module = Module(
+                track_id=dsa_track.id,
+                slug=slug,
+                order_index=order_idx,
+                code=code,
+                title=title,
+                summary=summary,
+                category=category,
+                level=level,
+                source_ref="academy",
+                content_ready=False,
+                planned_topics=planned_topics,
+            )
+            db.add(module)
+            db.flush()
+        else:
+            module.title = title
+            module.summary = summary
+            module.planned_topics = planned_topics
+
+        for idx, topic_title in enumerate(planned_topics, start=1):
+            topic_slug = f"{slug}-t{idx:02d}"
+            if db.query(Topic).filter(Topic.slug == topic_slug).first() is None:
+                db.add(
+                    Topic(
+                        module_id=module.id,
+                        slug=topic_slug,
+                        order_index=idx,
+                        title=topic_title,
+                        summary=f"DSA Academy unit under {code}: {title}.",
+                        source_ref="academy",
+                        content_ready=False,
+                        requires_coding_evidence=True,
+                        estimated_minutes=25,
+                        content={},
+                    )
+                )
+
+    # 5. Handbook Mini-projects (all 6)
+    for slug, order_idx, title, summary, concepts, requirements in MINI_PROJECTS:
+        mp = db.query(MiniProject).filter(MiniProject.slug == slug).first()
+        if mp is None:
+            db.add(
+                MiniProject(
+                    slug=slug,
+                    order_index=order_idx,
+                    title=title,
+                    summary=summary,
+                    concepts_used=concepts,
+                    requirements=requirements,
+                    starter_code=f"# Mini-project {order_idx}: {title}\n# Full guided workspace unlocks in Milestone 2 & 4.\n",
+                    content_ready=False,
+                )
+            )
+
+    # 6. Chapter 19 Mastery Checklist
+    for slug, group_name, order_idx, label, linked_module_slug in CHECKLIST_ITEMS:
+        if db.query(ChecklistItem).filter(ChecklistItem.slug == slug).first() is None:
+            db.add(
+                ChecklistItem(
+                    slug=slug,
+                    group_name=group_name,
+                    order_index=order_idx,
+                    label=label,
+                    linked_module_slug=linked_module_slug,
+                    checked=False,
+                    verified_by_evidence=False,
+                )
+            )
+
+    # 7. Career Preparation tracks & mock interview rounds
+    for slug, item_type, order_idx, title, summary, subtopics in CAREER_ITEMS:
+        if db.query(CareerItem).filter(CareerItem.slug == slug).first() is None:
+            db.add(
+                CareerItem(
+                    slug=slug,
+                    item_type=item_type,
+                    order_index=order_idx,
+                    title=title,
+                    summary=summary,
+                    subtopics=subtopics,
+                )
+            )
+
+    db.commit()

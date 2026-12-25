@@ -1,0 +1,74 @@
+import type {
+  AnalyticsData,
+  AppSettings,
+  CareerItem,
+  ChecklistItem,
+  DashboardData,
+  MiniProject,
+  ModuleDetail,
+  ModuleSummary,
+  ProblemSummary,
+  RevisionData,
+  TutorStatus,
+} from "../types";
+
+const BASE = "/api/v1";
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${BASE}${path}`, {
+    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
+    ...init,
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    let detail = text;
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed.detail) detail = String(parsed.detail);
+    } catch {
+      // keep raw text
+    }
+    throw new Error(`API ${res.status}: ${detail}`);
+  }
+  return (await res.json()) as T;
+}
+
+export const api = {
+  dashboard: () => request<DashboardData>("/dashboard"),
+  trackModules: (slug: string) => request<ModuleSummary[]>(`/tracks/${slug}/modules`),
+  moduleDetail: (slug: string) => request<ModuleDetail>(`/modules/${slug}`),
+  miniProjects: () => request<MiniProject[]>("/python/mini-projects"),
+  checklist: () => request<ChecklistItem[]>("/python/checklist"),
+  toggleChecklist: (slug: string, checked: boolean) =>
+    request<ChecklistItem>(`/python/checklist/${slug}`, {
+      method: "PATCH",
+      body: JSON.stringify({ checked }),
+    }),
+  problems: (difficulty?: string) =>
+    request<ProblemSummary[]>(
+      difficulty && difficulty !== "all" ? `/problems?difficulty=${difficulty}` : "/problems"
+    ),
+  revision: () => request<RevisionData>("/revision"),
+  reviewRevisionItem: (id: number, rating: number) =>
+    request(`/revision/${id}/review?rating=${rating}`, { method: "POST" }),
+  career: () => request<CareerItem[]>("/career"),
+  updateCareer: (slug: string, payload: { status?: string; notes?: string }) =>
+    request<CareerItem>(`/career/${slug}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  analytics: () => request<AnalyticsData>("/analytics"),
+  tutorStatus: () => request<TutorStatus>("/tutor/status"),
+  settings: () => request<AppSettings>("/settings"),
+  updateSettings: (payload: Partial<AppSettings>) =>
+    request<AppSettings>("/settings", {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  exportBackup: () => request<Record<string, unknown>>("/export"),
+  importBackup: (payload: Record<string, unknown>) =>
+    request<{ status: string; restored: Record<string, unknown> }>("/import", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+};
