@@ -130,8 +130,111 @@ export interface MiniProject {
   concepts_used: string[];
   requirements: string[];
   starter_code: string;
+  submitted_code: string;
+  reference_solution: string;
   status: MasteryStatus;
   content_ready: boolean;
+}
+
+export interface TopicTable {
+  title: string;
+  headers: string[];
+  rows: string[][];
+}
+
+export interface TopicDemo {
+  title: string;
+  code: string;
+  expected_output: string;
+  line_by_line: Array<{ line: string; explanation: string }>;
+  trace?: string[];
+}
+
+export interface TopicMistake {
+  title: string;
+  wrong: string;
+  right: string;
+  explanation: string;
+}
+
+export interface GuidedExercise {
+  id: string;
+  difficulty: string;
+  prompt: string;
+  starter_code: string;
+  hints: string[];
+  solution: string;
+}
+
+export interface IndependentExercise {
+  id: string;
+  difficulty: string;
+  prompt: string;
+  starter_code: string;
+  test_hint: string;
+  solution: string;
+}
+
+export interface AssessmentItem {
+  id: string;
+  type: string;
+  prompt: string;
+  options: string[];
+}
+
+export interface TopicContent {
+  source?: string;
+  learning_loop?: string[];
+  why_it_exists?: string;
+  concept_paragraphs?: string[];
+  analogy?: string;
+  syntax_variations?: Array<{ label: string; code: string }>;
+  tables?: TopicTable[];
+  demos?: TopicDemo[];
+  common_mistakes?: TopicMistake[];
+  guided_exercises?: GuidedExercise[];
+  independent_exercises?: IndependentExercise[];
+  assessment_items?: AssessmentItem[];
+  official_links?: Array<{ label: string; url: string }>;
+}
+
+export interface TopicDetail extends TopicSummary {
+  module_slug: string;
+  module_title: string;
+  track_slug: string;
+  requires_coding_evidence: boolean;
+  content: TopicContent;
+}
+
+export interface TopicProgressResponse {
+  topic_slug: string;
+  progress: TopicProgress;
+  mastery_granted: boolean;
+  mastery_eligible: boolean;
+  mastery_blockers: string[];
+}
+
+export interface TopicAssessResponse {
+  topic_slug: string;
+  score_percent: number;
+  correct_count: number;
+  total_count: number;
+  passed: boolean;
+  mastery_granted: boolean;
+  mastery_blockers: string[];
+  results: Array<{
+    id: string;
+    chosen: number | null;
+    correct_index: number;
+    is_correct: boolean;
+    explanation: string;
+  }>;
+  progress: TopicProgress;
+}
+
+export interface PythonAppendix {
+  module_index: Array<{ module: string; tools: string; reason: string }>;
+  official_links: Array<{ label: string; url: string }>;
 }
 
 export interface ChecklistItem {

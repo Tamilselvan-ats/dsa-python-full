@@ -81,7 +81,7 @@ export function DashboardPage() {
 
             {next ? (
               <Link
-                to={`/modules/${next.module_slug}`}
+                to={`/topics/${next.topic_slug}`}
                 className="inline-flex items-center gap-2 rounded-xl bg-[#facc15] px-4 py-3 text-sm font-semibold text-[#0b0b0e] transition hover:bg-[#eab308]"
               >
                 Continue Learning
@@ -203,10 +203,10 @@ export function DashboardPage() {
                 </p>
               </div>
               <Link
-                to={`/modules/${next.module_slug}`}
+                to={`/topics/${next.topic_slug}`}
                 className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-[#facc15]/40 bg-[#facc15]/10 px-3.5 py-2 text-xs font-semibold text-[#facc15] hover:bg-[#facc15]/20"
               >
-                Inspect Unit <ArrowRight className="h-3.5 w-3.5" />
+                Open Lesson <ArrowRight className="h-3.5 w-3.5" />
               </Link>
             </div>
           ) : (

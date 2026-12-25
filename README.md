@@ -73,8 +73,8 @@ npm --prefix frontend run build
 
 ## Milestone Status
 
-- [x] **Milestone 1 — Foundation & Base Platform:** Complete repo architecture, normalized SQLite schema, idempotent curriculum seeding (all 19 canonical Python chapters, 6 mini-projects, 33 checklist items, 15+1 DSA modules, 9 career tracks + 5 mock rounds), evidence-gated mastery engine, FastAPI REST API, React + TS + dark charcoal/yellow UI across all 10 sections, live Dashboard, Settings, JSON backup export/import, and automated pytest checks.
-- [ ] **Milestone 2 — Python Mastery Academy:** Full 6-stage interactive lessons for all 19 chapters, stdlib reference pages, assessments, and 6 mini-projects.
+- [x] **Milestone 1 — Foundation & Base Platform:** Complete repo architecture, normalized SQLite schema, idempotent curriculum seeding, evidence-gated mastery engine, FastAPI REST API, React + TS + dark charcoal/yellow UI across all 10 sections, live Dashboard, Settings, JSON backup export/import, and automated pytest checks.
+- [x] **Milestone 2 — Python Mastery Academy:** All 19 canonical handbook chapters (108 fully populated interactive topic units), all 11 standard-library modules + built-ins in Ch 15, Chapter 19 mastery checklist (33 items with evidence verification), all 6 mini-projects with starter code + reference solutions + DB persistence, appendix quick module index, 14 official Python docs links, server-side assessment grading with automatic mistake logging & spaced revision scheduling, and the full 6-stage Teaching Engine UI.
 - [ ] **Milestone 3 — DSA Academy:** Full intuition-first lessons, visual dry-run player, brute-force vs optimal Python, and problem library across Modules 1–16.
 - [ ] **Milestone 4 — Coding Playground & Evaluation:** Monaco Editor + Pyodide Web Worker + timeout guard + automated test-case runner linked to DB progress.
 - [ ] **Milestone 5 — Revision, Analytics & Career Prep:** Enhanced spaced repetition, mistake logging, visual charts/heatmaps, and interactive mock interview workspace.

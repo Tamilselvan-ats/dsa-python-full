@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { ArrowLeft, Info } from "lucide-react";
+import { ArrowLeft, ArrowRight, Info } from "lucide-react";
 import { api } from "../api/client";
 import type { ModuleDetail } from "../types";
 import { ErrorBanner, LoadingState, MasteryBadge, ProgressBar } from "../components/UI";
@@ -77,25 +77,32 @@ export function ModuleDetailPage() {
 
       <div className="space-y-3">
         {mod.topics.map((t) => (
-          <div
+          <Link
             key={t.slug}
-            className="card-surface flex flex-col justify-between gap-3 p-4 sm:flex-row sm:items-center"
+            to={`/topics/${t.slug}`}
+            className="card-surface group flex flex-col justify-between gap-3 p-4 transition hover:border-[#facc15]/40 sm:flex-row sm:items-center"
           >
             <div className="space-y-1">
               <div className="flex items-center gap-2.5">
                 <span className="font-mono text-xs text-[#6b7280]">
                   {String(t.order_index).padStart(2, "0")}
                 </span>
-                <h2 className="text-sm font-semibold text-[#f4f4f6]">{t.title}</h2>
+                <h2 className="text-sm font-semibold text-[#f4f4f6] group-hover:text-[#facc15]">
+                  {t.title}
+                </h2>
               </div>
               <p className="pl-7 text-xs text-[#9ca3af]">
                 {t.summary} • ~{t.estimated_minutes} min
+                {t.progress.best_assessment_score !== null
+                  ? ` • Quiz: ${t.progress.best_assessment_score}%`
+                  : ""}
               </p>
             </div>
             <div className="flex shrink-0 items-center gap-3 pl-7 sm:pl-0">
               <MasteryBadge status={t.progress.status} />
+              <ArrowRight className="h-4 w-4 text-[#6b7280] transition group-hover:translate-x-0.5 group-hover:text-[#facc15]" />
             </div>
-          </div>
+          </Link>
         ))}
       </div>
     </div>

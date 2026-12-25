@@ -8,7 +8,11 @@ import type {
   ModuleDetail,
   ModuleSummary,
   ProblemSummary,
+  PythonAppendix,
   RevisionData,
+  TopicAssessResponse,
+  TopicDetail,
+  TopicProgressResponse,
   TutorStatus,
 } from "../types";
 
@@ -37,7 +41,40 @@ export const api = {
   dashboard: () => request<DashboardData>("/dashboard"),
   trackModules: (slug: string) => request<ModuleSummary[]>(`/tracks/${slug}/modules`),
   moduleDetail: (slug: string) => request<ModuleDetail>(`/modules/${slug}`),
+  topicDetail: (slug: string) => request<TopicDetail>(`/topics/${slug}`),
+  updateTopicProgress: (
+    slug: string,
+    payload: {
+      completed_step?: string;
+      time_spent_seconds?: number;
+      independent_solve_delta?: number;
+      hints_used_delta?: number;
+      failed_attempt_delta?: number;
+      request_mastery?: boolean;
+    }
+  ) =>
+    request<TopicProgressResponse>(`/topics/${slug}/progress`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  assessTopic: (
+    slug: string,
+    payload: { answers: Record<string, number>; time_spent_seconds?: number }
+  ) =>
+    request<TopicAssessResponse>(`/topics/${slug}/assess`, {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   miniProjects: () => request<MiniProject[]>("/python/mini-projects"),
+  updateMiniProject: (
+    slug: string,
+    payload: { submitted_code?: string; status?: string }
+  ) =>
+    request<MiniProject>(`/python/mini-projects/${slug}`, {
+      method: "PUT",
+      body: JSON.stringify(payload),
+    }),
+  pythonAppendix: () => request<PythonAppendix>("/python/appendix"),
   checklist: () => request<ChecklistItem[]>("/python/checklist"),
   toggleChecklist: (slug: string, checked: boolean) =>
     request<ChecklistItem>(`/python/checklist/${slug}`, {

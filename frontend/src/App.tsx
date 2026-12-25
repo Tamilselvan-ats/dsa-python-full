@@ -4,6 +4,7 @@ import { DashboardPage } from "./pages/DashboardPage";
 import { PythonAcademyPage } from "./pages/PythonAcademyPage";
 import { DSAAcademyPage } from "./pages/DSAAcademyPage";
 import { ModuleDetailPage } from "./pages/ModuleDetailPage";
+import { TopicDetailPage } from "./pages/TopicDetailPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
 import { PracticeArenaPage } from "./pages/PracticeArenaPage";
 import { RevisionCentrePage } from "./pages/RevisionCentrePage";
@@ -21,6 +22,7 @@ export function App() {
           <Route path="/python" element={<PythonAcademyPage />} />
           <Route path="/dsa" element={<DSAAcademyPage />} />
           <Route path="/modules/:slug" element={<ModuleDetailPage />} />
+          <Route path="/topics/:slug" element={<TopicDetailPage />} />
           <Route path="/playground" element={<PlaygroundPage />} />
           <Route path="/practice" element={<PracticeArenaPage />} />
           <Route path="/revision" element={<RevisionCentrePage />} />
