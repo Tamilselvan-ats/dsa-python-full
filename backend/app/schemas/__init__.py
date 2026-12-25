@@ -146,6 +146,32 @@ class ProblemDetailOut(ProblemSummaryOut):
     external_links: list[dict[str, Any]]
 
 
+class SubmissionCreateIn(BaseModel):
+    code: str
+    passed_count: int = Field(ge=0)
+    total_count: int = Field(ge=0)
+    failed_case_summary: str | None = None
+    execution_ms: float | None = Field(default=None, ge=0)
+    used_hint: bool = False
+    hints_count: int = Field(default=0, ge=0)
+    submitted_time_complexity: str | None = Field(default=None, max_length=60)
+    submitted_space_complexity: str | None = Field(default=None, max_length=60)
+
+
+class SubmissionOut(BaseModel):
+    id: int
+    passed_count: int
+    total_count: int
+    failed_case_summary: str | None
+    execution_ms: float | None
+    used_hint: bool
+    hints_count: int
+    submitted_time_complexity: str | None
+    submitted_space_complexity: str | None
+    is_accepted: bool
+    created_at: datetime
+
+
 class RevisionItemOut(BaseModel):
     id: int
     entity_type: str

@@ -12,6 +12,7 @@ import {
   EyeOff,
   Lightbulb,
   Lock,
+  Play,
   Sparkles,
   Trophy,
   Wrench,
@@ -459,7 +460,16 @@ export function TopicDetailPage() {
               ) : (
                 c.demos!.map((demo) => (
                   <div key={demo.title} className="card-surface space-y-4 p-5">
-                    <h2 className="text-sm font-semibold text-[#f4f4f6]">{demo.title}</h2>
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="text-sm font-semibold text-[#f4f4f6]">{demo.title}</h2>
+                      <Link
+                        to="/playground"
+                        state={{ code: demo.code, title: `${demo.title}.py` }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#facc15]/35 bg-[#facc15]/10 px-2.5 py-1 text-[11px] font-semibold text-[#facc15] hover:bg-[#facc15]/20"
+                      >
+                        <Play className="h-3 w-3" /> Run in Playground
+                      </Link>
+                    </div>
                     <div className="overflow-hidden rounded-xl border border-[#262631] bg-[#0d0d12]">
                       <div className="border-b border-[#22222c] bg-[#16161d] px-3 py-1.5 text-[11px] font-mono text-[#9ca3af]">
                         example.py

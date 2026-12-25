@@ -238,6 +238,20 @@ export interface ProblemSolutions {
   space_complexity: string;
 }
 
+export interface SubmissionRecord {
+  id: number;
+  passed_count: number;
+  total_count: number;
+  failed_case_summary: string | null;
+  execution_ms: number | null;
+  used_hint: boolean;
+  hints_count: number;
+  submitted_time_complexity: string | null;
+  submitted_space_complexity: string | null;
+  is_accepted: boolean;
+  created_at: string;
+}
+
 export interface TopicDetail extends TopicSummary {
   module_slug: string;
   module_title: string;

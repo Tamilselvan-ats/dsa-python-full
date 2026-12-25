@@ -12,6 +12,7 @@ import type {
   ProblemSummary,
   PythonAppendix,
   RevisionData,
+  SubmissionRecord,
   TopicAssessResponse,
   TopicDetail,
   TopicProgressResponse,
@@ -94,6 +95,31 @@ export const api = {
     request<{ slug: string; body: string }>(`/problems/${slug}/note`, {
       method: "PUT",
       body: JSON.stringify({ body }),
+    }),
+  problemTestBundle: (slug: string) =>
+    request<{
+      slug: string;
+      test_cases: Array<{ input: Record<string, unknown>; expected: unknown; hidden?: boolean }>;
+    }>(`/problems/${slug}/test-bundle`),
+  problemSubmissions: (slug: string) =>
+    request<SubmissionRecord[]>(`/problems/${slug}/submissions`),
+  submitProblem: (
+    slug: string,
+    payload: {
+      code: string;
+      passed_count: number;
+      total_count: number;
+      failed_case_summary?: string | null;
+      execution_ms?: number | null;
+      used_hint?: boolean;
+      hints_count?: number;
+      submitted_time_complexity?: string | null;
+      submitted_space_complexity?: string | null;
+    }
+  ) =>
+    request<SubmissionRecord>(`/problems/${slug}/submissions`, {
+      method: "POST",
+      body: JSON.stringify(payload),
     }),
   revision: () => request<RevisionData>("/revision"),
   reviewRevisionItem: (id: number, rating: number) =>

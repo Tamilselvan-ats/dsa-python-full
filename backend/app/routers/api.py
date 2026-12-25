@@ -44,6 +44,8 @@ from app.schemas import (
     RevisionItemOut,
     SettingsOut,
     SettingsUpdateIn,
+    SubmissionCreateIn,
+    SubmissionOut,
     TopicAssessIn,
     TopicDetailOut,
     TopicProgressOut,
@@ -646,6 +648,162 @@ def save_problem_note(
         note.body = body
     db.commit()
     return {"slug": p.slug, "body": note.body}
+
+
+@router.get("/problems/{slug}/test-bundle")
+def get_problem_test_bundle(slug: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    """Return full test suite (visible + hidden) strictly for isolated browser Pyodide grading."""
+    p = db.query(Problem).filter(Problem.slug == slug).first()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+    return {"slug": p.slug, "test_cases": list(p.test_cases or [])}
+
+
+@router.get("/problems/{slug}/submissions", response_model=list[SubmissionOut])
+def list_problem_submissions(slug: str, db: Session = Depends(get_db)) -> list[SubmissionOut]:
+    p = db.query(Problem).filter(Problem.slug == slug).first()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+    rows = (
+        db.query(Submission)
+        .filter(Submission.problem_id == p.id)
+        .order_by(Submission.created_at.desc())
+        .limit(20)
+        .all()
+    )
+    return [
+        SubmissionOut(
+            id=r.id,
+            passed_count=r.passed_count,
+            total_count=r.total_count,
+            failed_case_summary=r.failed_case_summary,
+            execution_ms=r.execution_ms,
+            used_hint=r.used_hint,
+            hints_count=r.hints_count,
+            submitted_time_complexity=r.submitted_time_complexity,
+            submitted_space_complexity=r.submitted_space_complexity,
+            is_accepted=r.is_accepted,
+            created_at=r.created_at,
+        )
+        for r in rows
+    ]
+
+
+@router.post("/problems/{slug}/submissions", response_model=SubmissionOut)
+def create_problem_submission(
+    slug: str, payload: SubmissionCreateIn, db: Session = Depends(get_db)
+) -> SubmissionOut:
+    """Persist Pyodide-evaluated submission and update streaks, mistakes, and spaced revision."""
+    p = db.query(Problem).filter(Problem.slug == slug).first()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+
+    is_accepted = payload.total_count > 0 and payload.passed_count == payload.total_count
+    now = datetime.now(UTC)
+
+    sub = Submission(
+        problem_id=p.id,
+        code=payload.code,
+        passed_count=payload.passed_count,
+        total_count=payload.total_count,
+        failed_case_summary=payload.failed_case_summary,
+        execution_ms=payload.execution_ms,
+        used_hint=payload.used_hint or payload.hints_count > 0,
+        hints_count=payload.hints_count,
+        submitted_time_complexity=payload.submitted_time_complexity,
+        submitted_space_complexity=payload.submitted_space_complexity,
+        is_accepted=is_accepted,
+        created_at=now,
+    )
+    db.add(sub)
+
+    # Record study session for streaks & daily problem target
+    db.add(
+        StudySession(
+            study_date=now.strftime("%Y-%m-%d"),
+            section="practice",
+            duration_seconds=300 if is_accepted else 120,
+            actions_count=1,
+            summary=f"{'Solved' if is_accepted else 'Attempted'}: {p.title} ({payload.passed_count}/{payload.total_count})",
+        )
+    )
+
+    # Schedule spaced revision for the problem
+    existing_rev = (
+        db.query(RevisionItem)
+        .filter(RevisionItem.entity_type == "problem", RevisionItem.entity_id == p.id)
+        .first()
+    )
+    if existing_rev is None:
+        db.add(
+            RevisionItem(
+                entity_type="problem",
+                entity_id=p.id,
+                title=p.title,
+                track_slug="dsa",
+                interval_days=3 if is_accepted and not sub.used_hint else 1,
+                repetitions=1 if is_accepted else 0,
+                ease_factor=2.5,
+                priority_boost=0 if is_accepted else 2,
+                due_at=now,
+            )
+        )
+    elif not is_accepted:
+        existing_rev.priority_boost = min(5, existing_rev.priority_boost + 1)
+        existing_rev.due_at = now
+
+    # Log failure to mistakes table
+    if not is_accepted:
+        db.add(
+            Mistake(
+                problem_id=p.id,
+                category="coding-test-failure",
+                description=f"[{p.title}] Passed {payload.passed_count}/{payload.total_count} tests.",
+                fix_note=payload.failed_case_summary or "Review edge cases and constraints.",
+                resolved=False,
+            )
+        )
+
+    # Update linked module's first topic progress counters gently (never auto-master)
+    if p.linked_module_slug:
+        mod = db.query(Module).filter(Module.slug == p.linked_module_slug).first()
+        if mod:
+            first_topic = (
+                db.query(Topic)
+                .options(joinedload(Topic.progress))
+                .filter(Topic.module_id == mod.id)
+                .order_by(Topic.order_index.asc())
+                .first()
+            )
+            if first_topic:
+                tp = get_or_create_progress(db, first_topic)
+                if is_accepted and not sub.used_hint:
+                    tp.independent_solves += 1
+                    if tp.status == MasteryStatus.NOT_STARTED:
+                        tp.status = MasteryStatus.PRACTICING
+                elif is_accepted:
+                    tp.hints_used += max(1, payload.hints_count)
+                    if tp.status == MasteryStatus.NOT_STARTED:
+                        tp.status = MasteryStatus.PRACTICING
+                else:
+                    tp.failed_attempts += 1
+                tp.last_studied_at = now
+
+    db.commit()
+    db.refresh(sub)
+    return SubmissionOut(
+        id=sub.id,
+        passed_count=sub.passed_count,
+        total_count=sub.total_count,
+        failed_case_summary=sub.failed_case_summary,
+        execution_ms=sub.execution_ms,
+        used_hint=sub.used_hint,
+        hints_count=sub.hints_count,
+        submitted_time_complexity=sub.submitted_time_complexity,
+        submitted_space_complexity=sub.submitted_space_complexity,
+        is_accepted=sub.is_accepted,
+        created_at=sub.created_at,
+    )
 
 
 @router.get("/revision")
