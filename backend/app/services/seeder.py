@@ -1,5 +1,9 @@
 from sqlalchemy.orm import Session
 
+from app.content.python.registry import (
+    ALL_PYTHON_CHAPTER_CONTENT,
+    MINI_PROJECT_CONTENT,
+)
 from app.content.seed_data import (
     CAREER_ITEMS,
     CHECKLIST_ITEMS,
@@ -69,9 +73,13 @@ def seed_database(db: Session) -> None:
             module.summary = ch["summary"]
             module.planned_topics = ch["planned_topics"]
 
-        # Ensure planned topic stubs exist honestly with content_ready=False until Milestone 2
+        # Populate rich canonical Python handbook content (Milestone 2)
+        chapter_units = ALL_PYTHON_CHAPTER_CONTENT.get(ch["slug"], [])
+        module.content_ready = bool(chapter_units)
+
         for idx, topic_title in enumerate(ch["planned_topics"], start=1):
             topic_slug = f"{ch['slug']}-t{idx:02d}"
+            unit_data = chapter_units[idx - 1] if idx - 1 < len(chapter_units) else None
             existing_topic = db.query(Topic).filter(Topic.slug == topic_slug).first()
             if existing_topic is None:
                 db.add(
@@ -79,15 +87,22 @@ def seed_database(db: Session) -> None:
                         module_id=module.id,
                         slug=topic_slug,
                         order_index=idx,
-                        title=topic_title,
-                        summary=f"Canonical handbook unit under {ch['code']}: {ch['title']}.",
+                        title=unit_data["title"] if unit_data else topic_title,
+                        summary=unit_data["summary"] if unit_data else f"Canonical handbook unit under {ch['code']}: {ch['title']}.",
                         source_ref="handbook",
-                        content_ready=False,
-                        requires_coding_evidence=True,
-                        estimated_minutes=20,
-                        content={},
+                        content_ready=bool(unit_data),
+                        requires_coding_evidence=unit_data.get("requires_coding_evidence", True) if unit_data else True,
+                        estimated_minutes=unit_data.get("estimated_minutes", 20) if unit_data else 20,
+                        content=unit_data["content"] if unit_data else {},
                     )
                 )
+            elif unit_data:
+                existing_topic.title = unit_data["title"]
+                existing_topic.summary = unit_data["summary"]
+                existing_topic.content_ready = True
+                existing_topic.requires_coding_evidence = unit_data.get("requires_coding_evidence", True)
+                existing_topic.estimated_minutes = unit_data.get("estimated_minutes", 20)
+                existing_topic.content = unit_data["content"]
 
     # 4. DSA Modules (1-15 + Bonus 16)
     dsa_track = track_map["dsa"]
@@ -134,6 +149,8 @@ def seed_database(db: Session) -> None:
 
     # 5. Handbook Mini-projects (all 6)
     for slug, order_idx, title, summary, concepts, requirements in MINI_PROJECTS:
+        extra = MINI_PROJECT_CONTENT.get(slug, {})
+        starter = extra.get("starter_code", f"# Mini-project {order_idx}: {title}\n")
         mp = db.query(MiniProject).filter(MiniProject.slug == slug).first()
         if mp is None:
             db.add(
@@ -144,10 +161,13 @@ def seed_database(db: Session) -> None:
                     summary=summary,
                     concepts_used=concepts,
                     requirements=requirements,
-                    starter_code=f"# Mini-project {order_idx}: {title}\n# Full guided workspace unlocks in Milestone 2 & 4.\n",
-                    content_ready=False,
+                    starter_code=starter,
+                    content_ready=bool(extra),
                 )
             )
+        elif extra:
+            mp.starter_code = starter
+            mp.content_ready = True
 
     # 6. Chapter 19 Mastery Checklist
     for slug, group_name, order_idx, label, linked_module_slug in CHECKLIST_ITEMS:

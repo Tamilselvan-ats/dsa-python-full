@@ -89,8 +89,20 @@ class MiniProjectOut(BaseModel):
     concepts_used: list[str]
     requirements: list[str]
     starter_code: str
+    submitted_code: str = ""
+    reference_solution: str = ""
     status: str
     content_ready: bool
+
+
+class MiniProjectUpdateIn(BaseModel):
+    submitted_code: str | None = None
+    status: str | None = None
+
+
+class TopicAssessIn(BaseModel):
+    answers: dict[str, int] = Field(default_factory=dict)
+    time_spent_seconds: int = Field(default=0, ge=0, le=14400)
 
 
 class ChecklistItemOut(BaseModel):

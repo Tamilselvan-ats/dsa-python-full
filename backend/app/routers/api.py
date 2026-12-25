@@ -4,9 +4,15 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
 
 from app.config import settings
+from app.content.python.registry import (
+    APPENDIX_INDEX,
+    MINI_PROJECT_CONTENT,
+    OFFICIAL_DOCS_LINKS,
+)
 from app.database import get_db
 from app.models import (
     AppSetting,
+    AssessmentAttempt,
     CareerItem,
     ChecklistItem,
     MasteryStatus,
@@ -29,6 +35,7 @@ from app.schemas import (
     ChecklistToggleIn,
     ImportBackupIn,
     MiniProjectOut,
+    MiniProjectUpdateIn,
     MistakeOut,
     ModuleDetailOut,
     ModuleSummaryOut,
@@ -37,6 +44,7 @@ from app.schemas import (
     RevisionItemOut,
     SettingsOut,
     SettingsUpdateIn,
+    TopicAssessIn,
     TopicDetailOut,
     TopicProgressOut,
     TopicProgressUpdateIn,
@@ -51,6 +59,8 @@ from app.services.mastery_engine import (
     apply_progress_update,
     apply_revision_rating,
     evaluate_mastery_eligibility,
+    get_or_create_progress,
+    schedule_initial_revision,
 )
 
 router = APIRouter()
@@ -203,6 +213,29 @@ def get_module(module_slug: str, db: Session = Depends(get_db)) -> ModuleDetailO
     )
 
 
+def _sanitize_topic_content(content: dict[str, Any]) -> dict[str, Any]:
+    """Strip assessment answer_index so grading happens strictly server-side."""
+    safe = dict(content or {})
+    if "assessment_items" in safe and isinstance(safe["assessment_items"], list):
+        safe["assessment_items"] = [
+            {k: v for k, v in item.items() if k not in ("answer_index", "explanation")}
+            for item in safe["assessment_items"]
+        ]
+    return safe
+
+
+def _refresh_checklist_evidence(db: Session, module: Module) -> None:
+    topics = db.query(Topic).options(joinedload(Topic.progress)).filter(Topic.module_id == module.id).all()
+    all_mastered = bool(topics) and all(
+        t.progress is not None and t.progress.status == MasteryStatus.MASTERED for t in topics
+    )
+    if all_mastered:
+        items = db.query(ChecklistItem).filter(ChecklistItem.linked_module_slug == module.slug).all()
+        for item in items:
+            item.verified_by_evidence = True
+            item.checked = True
+
+
 @router.get("/topics/{topic_slug}", response_model=TopicDetailOut)
 def get_topic(topic_slug: str, db: Session = Depends(get_db)) -> TopicDetailOut:
     topic = (
@@ -219,8 +252,132 @@ def get_topic(topic_slug: str, db: Session = Depends(get_db)) -> TopicDetailOut:
         module_title=topic.module.title,
         track_slug=topic.module.track.slug,
         requires_coding_evidence=topic.requires_coding_evidence,
-        content=topic.content or {},
+        content=_sanitize_topic_content(topic.content or {}),
     )
+
+
+@router.post("/topics/{topic_slug}/assess")
+def assess_topic(
+    topic_slug: str,
+    payload: TopicAssessIn,
+    db: Session = Depends(get_db),
+) -> dict[str, Any]:
+    """Server-side mastery assessment grading with mistake logging and revision scheduling."""
+    topic = (
+        db.query(Topic)
+        .options(joinedload(Topic.module).joinedload(Module.track), joinedload(Topic.progress))
+        .filter(Topic.slug == topic_slug)
+        .first()
+    )
+    if topic is None:
+        raise HTTPException(status_code=404, detail=f"Topic '{topic_slug}' not found")
+
+    questions = (topic.content or {}).get("assessment_items") or []
+    if not questions:
+        raise HTTPException(status_code=400, detail="This topic does not have assessment questions yet.")
+
+    correct = 0
+    results: list[dict[str, Any]] = []
+    now = datetime.now(UTC)
+
+    for q in questions:
+        qid = q["id"]
+        chosen = payload.answers.get(qid)
+        expected = q["answer_index"]
+        is_correct = chosen == expected
+        if is_correct:
+            correct += 1
+        else:
+            db.add(
+                Mistake(
+                    topic_id=topic.id,
+                    category=q.get("type", "concept"),
+                    description=f"[{topic.title}] Missed: {q['prompt'].splitlines()[0][:180]}",
+                    fix_note=q.get("explanation", ""),
+                    resolved=False,
+                )
+            )
+        results.append(
+            {
+                "id": qid,
+                "chosen": chosen,
+                "correct_index": expected,
+                "is_correct": is_correct,
+                "explanation": q.get("explanation", ""),
+            }
+        )
+
+    total = len(questions)
+    score_pct = round((correct / total) * 100.0, 1)
+    passed = score_pct >= 80.0
+
+    db.add(
+        AssessmentAttempt(
+            topic_id=topic.id,
+            score_percent=score_pct,
+            correct_count=correct,
+            total_count=total,
+            answers=results,
+            passed=passed,
+        )
+    )
+
+    progress = get_or_create_progress(db, topic)
+    progress.best_assessment_score = max(progress.best_assessment_score or 0.0, score_pct)
+    progress.time_spent_seconds += max(0, payload.time_spent_seconds)
+    progress.last_studied_at = now
+    steps = list(progress.completed_steps or [])
+    if "assessment" not in steps:
+        steps.append("assessment")
+        progress.completed_steps = steps
+
+    mastery_granted = False
+    if passed:
+        eligible, blockers = evaluate_mastery_eligibility(topic, progress)
+        if eligible:
+            progress.status = MasteryStatus.MASTERED
+            progress.mastered_at = progress.mastered_at or now
+            if "completion" not in steps:
+                steps.append("completion")
+                progress.completed_steps = steps
+            schedule_initial_revision(db, topic, interval_days=3, priority_boost=0)
+            mastery_granted = True
+        else:
+            if progress.status == MasteryStatus.NOT_STARTED:
+                progress.status = MasteryStatus.PRACTICING
+    else:
+        progress.failed_attempts += 1
+        if score_pct < 70.0 and progress.status != MasteryStatus.MASTERED:
+            progress.status = MasteryStatus.NEEDS_REVISION
+        schedule_initial_revision(db, topic, interval_days=1, priority_boost=2)
+        blockers = [f"Assessment score {score_pct}% is below the 80% mastery threshold."]
+
+    db.add(
+        StudySession(
+            study_date=now.strftime("%Y-%m-%d"),
+            section=topic.module.track.slug if topic.module and topic.module.track else "python",
+            duration_seconds=max(0, payload.time_spent_seconds),
+            actions_count=1,
+            summary=f"Assessment ({score_pct}%): {topic.title}",
+        )
+    )
+
+    if mastery_granted and topic.module:
+        _refresh_checklist_evidence(db, topic.module)
+
+    db.commit()
+    db.refresh(progress)
+    return {
+        "topic_slug": topic.slug,
+        "score_percent": score_pct,
+        "correct_count": correct,
+        "total_count": total,
+        "passed": passed,
+        "mastery_granted": mastery_granted,
+        "mastery_blockers": blockers,
+        "results": results,
+        "progress": _serialize_progress(progress).model_dump(),
+    }
 
 
 @router.post("/topics/{topic_slug}/progress")
@@ -248,6 +405,9 @@ def update_topic_progress(
         failed_attempt_delta=payload.failed_attempt_delta,
         request_mastery=payload.request_mastery,
     )
+    if mastery_granted and topic.module:
+        _refresh_checklist_evidence(db, topic.module)
+        db.commit()
     eligible, eligibility_reasons = evaluate_mastery_eligibility(topic, progress)
     return {
         "topic_slug": topic.slug,
@@ -270,11 +430,53 @@ def list_mini_projects(db: Session = Depends(get_db)) -> list[MiniProjectOut]:
             concepts_used=list(mp.concepts_used or []),
             requirements=list(mp.requirements or []),
             starter_code=mp.starter_code,
+            submitted_code=mp.submitted_code or "",
+            reference_solution=MINI_PROJECT_CONTENT.get(mp.slug, {}).get("reference_solution", ""),
             status=mp.status,
             content_ready=mp.content_ready,
         )
         for mp in items
     ]
+
+
+@router.put("/python/mini-projects/{slug}", response_model=MiniProjectOut)
+def update_mini_project(
+    slug: str, payload: MiniProjectUpdateIn, db: Session = Depends(get_db)
+) -> MiniProjectOut:
+    mp = db.query(MiniProject).filter(MiniProject.slug == slug).first()
+    if mp is None:
+        raise HTTPException(status_code=404, detail="Mini-project not found")
+    if payload.submitted_code is not None:
+        mp.submitted_code = payload.submitted_code
+        if mp.status == MasteryStatus.NOT_STARTED and payload.submitted_code.strip():
+            mp.status = MasteryStatus.IN_PROGRESS
+    if payload.status is not None:
+        if payload.status not in MasteryStatus.ALL:
+            raise HTTPException(status_code=400, detail="Invalid mastery status")
+        mp.status = payload.status
+    db.commit()
+    db.refresh(mp)
+    return MiniProjectOut(
+        slug=mp.slug,
+        order_index=mp.order_index,
+        title=mp.title,
+        summary=mp.summary,
+        concepts_used=list(mp.concepts_used or []),
+        requirements=list(mp.requirements or []),
+        starter_code=mp.starter_code,
+        submitted_code=mp.submitted_code or "",
+        reference_solution=MINI_PROJECT_CONTENT.get(mp.slug, {}).get("reference_solution", ""),
+        status=mp.status,
+        content_ready=mp.content_ready,
+    )
+
+
+@router.get("/python/appendix")
+def get_python_appendix() -> dict[str, Any]:
+    return {
+        "module_index": APPENDIX_INDEX,
+        "official_links": OFFICIAL_DOCS_LINKS,
+    }
 
 
 @router.get("/python/checklist", response_model=list[ChecklistItemOut])
