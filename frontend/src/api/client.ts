@@ -7,6 +7,8 @@ import type {
   MiniProject,
   ModuleDetail,
   ModuleSummary,
+  ProblemDetail,
+  ProblemSolutions,
   ProblemSummary,
   PythonAppendix,
   RevisionData,
@@ -85,6 +87,14 @@ export const api = {
     request<ProblemSummary[]>(
       difficulty && difficulty !== "all" ? `/problems?difficulty=${difficulty}` : "/problems"
     ),
+  problemDetail: (slug: string) => request<ProblemDetail>(`/problems/${slug}`),
+  problemSolutions: (slug: string) => request<ProblemSolutions>(`/problems/${slug}/solutions`),
+  problemNote: (slug: string) => request<{ slug: string; body: string }>(`/problems/${slug}/note`),
+  saveProblemNote: (slug: string, body: string) =>
+    request<{ slug: string; body: string }>(`/problems/${slug}/note`, {
+      method: "PUT",
+      body: JSON.stringify({ body }),
+    }),
   revision: () => request<RevisionData>("/revision"),
   reviewRevisionItem: (id: number, rating: number) =>
     request(`/revision/${id}/review?rating=${rating}`, { method: "POST" }),

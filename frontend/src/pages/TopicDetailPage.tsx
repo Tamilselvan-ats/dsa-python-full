@@ -20,6 +20,7 @@ import {
 import { api } from "../api/client";
 import type { TopicAssessResponse, TopicDetail } from "../types";
 import { ErrorBanner, LoadingState, MasteryBadge, ProgressBar } from "../components/UI";
+import { VisualDryRunPlayer } from "../components/VisualDryRunPlayer";
 
 type StageId = "concept" | "demos" | "guided" | "independent" | "assessment" | "completion";
 
@@ -271,9 +272,48 @@ export function TopicDetailPage() {
                   <Sparkles className="mt-0.5 h-5 w-5 shrink-0 text-[#facc15]" />
                   <div>
                     <div className="text-xs font-semibold uppercase tracking-wider text-[#facc15]">
-                      Mental Analogy
+                      Key Insight / Analogy
                     </div>
                     <p className="mt-1 text-sm leading-relaxed text-[#d1d5db]">{c.analogy}</p>
+                  </div>
+                </div>
+              ) : null}
+
+              {c.dry_run_steps && c.dry_run_steps.length > 0 ? (
+                <VisualDryRunPlayer steps={c.dry_run_steps} />
+              ) : null}
+
+              {(c.edge_cases ?? []).length > 0 ? (
+                <div className="card-surface space-y-2 p-5">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-rose-300">
+                    Edge Cases to Check Every Time
+                  </div>
+                  <ul className="space-y-1 text-xs text-[#d1d5db]">
+                    {c.edge_cases!.map((ec) => (
+                      <li key={ec} className="flex items-start gap-2">
+                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-rose-400" />
+                        <span>{ec}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {(c.linked_problem_slugs ?? []).length > 0 ? (
+                <div className="card-surface space-y-2.5 p-5">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#facc15]">
+                    Linked Practice Problems
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {c.linked_problem_slugs!.map((pSlug) => (
+                      <Link
+                        key={pSlug}
+                        to={`/practice/${pSlug}`}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[#facc15]/35 bg-[#facc15]/10 px-3 py-1.5 text-xs font-medium text-[#facc15] hover:bg-[#facc15]/20"
+                      >
+                        {pSlug} <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    ))}
                   </div>
                 </div>
               ) : null}
@@ -373,6 +413,44 @@ export function TopicDetailPage() {
           {/* STAGE B: DEMOS */}
           {stage === "demos" ? (
             <div className="space-y-5">
+              {c.comparison ? (
+                <div className="card-surface space-y-4 p-5">
+                  <div className="text-xs font-semibold uppercase tracking-wider text-[#facc15]">
+                    Brute Force vs Optimized Python
+                  </div>
+                  <div className="grid gap-3 lg:grid-cols-2">
+                    <div className="overflow-hidden rounded-xl border border-[#2e2e3b] bg-[#0d0d12]">
+                      <div className="flex items-center justify-between border-b border-[#22222c] bg-[#16161d] px-3 py-1.5 text-[11px]">
+                        <span className="font-semibold text-[#d1d5db]">Brute Force</span>
+                        <span className="font-mono text-[#9ca3af]">
+                          {c.comparison.brute_force.time} | {c.comparison.brute_force.space}
+                        </span>
+                      </div>
+                      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[#d1d5db]">
+                        {c.comparison.brute_force.code}
+                      </pre>
+                    </div>
+                    <div className="overflow-hidden rounded-xl border border-[#facc15]/35 bg-[#0d0d12]">
+                      <div className="flex items-center justify-between border-b border-[#facc15]/20 bg-[#facc15]/10 px-3 py-1.5 text-[11px]">
+                        <span className="font-semibold text-[#facc15]">Optimal</span>
+                        <span className="font-mono text-[#facc15]">
+                          {c.comparison.optimal.time} | {c.comparison.optimal.space}
+                        </span>
+                      </div>
+                      <pre className="overflow-x-auto p-3.5 font-mono text-xs leading-relaxed text-[#f4f4f6]">
+                        {c.comparison.optimal.code}
+                      </pre>
+                    </div>
+                  </div>
+                  {c.comparison.key_insight ? (
+                    <p className="text-xs text-[#9ca3af]">
+                      <strong className="text-[#facc15]">Key optimization:</strong>{" "}
+                      {c.comparison.key_insight}
+                    </p>
+                  ) : null}
+                </div>
+              ) : null}
+
               {(c.demos ?? []).length === 0 ? (
                 <div className="card-surface p-5 text-xs text-[#9ca3af]">
                   This reference unit uses tables/links directly — continue to Guided Practice or

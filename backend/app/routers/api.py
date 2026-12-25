@@ -599,6 +599,55 @@ def get_problem(slug: str, db: Session = Depends(get_db)) -> ProblemDetailOut:
     )
 
 
+@router.get("/problems/{slug}/solutions")
+def get_problem_solutions(slug: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    p = db.query(Problem).filter(Problem.slug == slug).first()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+    return {
+        "slug": p.slug,
+        "brute_force_solution": p.brute_force_solution or {},
+        "optimal_solution": p.optimal_solution or {},
+        "time_complexity": p.time_complexity,
+        "space_complexity": p.space_complexity,
+    }
+
+
+@router.get("/problems/{slug}/note")
+def get_problem_note(slug: str, db: Session = Depends(get_db)) -> dict[str, Any]:
+    p = db.query(Problem).filter(Problem.slug == slug).first()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+    note = (
+        db.query(UserNote)
+        .filter(UserNote.entity_type == "problem", UserNote.entity_id == p.id)
+        .first()
+    )
+    return {"slug": p.slug, "body": note.body if note else ""}
+
+
+@router.put("/problems/{slug}/note")
+def save_problem_note(
+    slug: str, payload: dict[str, str], db: Session = Depends(get_db)
+) -> dict[str, Any]:
+    p = db.query(Problem).filter(Problem.slug == slug).first()
+    if p is None:
+        raise HTTPException(status_code=404, detail="Problem not found")
+    body = str(payload.get("body", ""))
+    note = (
+        db.query(UserNote)
+        .filter(UserNote.entity_type == "problem", UserNote.entity_id == p.id)
+        .first()
+    )
+    if note is None:
+        note = UserNote(entity_type="problem", entity_id=p.id, body=body)
+        db.add(note)
+    else:
+        note.body = body
+    db.commit()
+    return {"slug": p.slug, "body": note.body}
+
+
 @router.get("/revision")
 def get_revision_centre(db: Session = Depends(get_db)) -> dict[str, Any]:
     now = datetime.now(UTC)

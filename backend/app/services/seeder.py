@@ -1,5 +1,6 @@
 from sqlalchemy.orm import Session
 
+from app.content.dsa.registry import ALL_DSA_MODULE_CONTENT, DSA_PROBLEMS
 from app.content.python.registry import (
     ALL_PYTHON_CHAPTER_CONTENT,
     MINI_PROJECT_CONTENT,
@@ -18,6 +19,7 @@ from app.models import (
     ChecklistItem,
     MiniProject,
     Module,
+    Problem,
     Topic,
     Track,
 )
@@ -129,23 +131,36 @@ def seed_database(db: Session) -> None:
             module.summary = summary
             module.planned_topics = planned_topics
 
+        # Populate rich DSA Academy content (Milestone 3)
+        dsa_units = ALL_DSA_MODULE_CONTENT.get(slug, [])
+        module.content_ready = bool(dsa_units)
+
         for idx, topic_title in enumerate(planned_topics, start=1):
             topic_slug = f"{slug}-t{idx:02d}"
-            if db.query(Topic).filter(Topic.slug == topic_slug).first() is None:
+            unit_data = dsa_units[idx - 1] if idx - 1 < len(dsa_units) else None
+            existing_topic = db.query(Topic).filter(Topic.slug == topic_slug).first()
+            if existing_topic is None:
                 db.add(
                     Topic(
                         module_id=module.id,
                         slug=topic_slug,
                         order_index=idx,
-                        title=topic_title,
-                        summary=f"DSA Academy unit under {code}: {title}.",
+                        title=unit_data["title"] if unit_data else topic_title,
+                        summary=unit_data["summary"] if unit_data else f"DSA Academy unit under {code}: {title}.",
                         source_ref="academy",
-                        content_ready=False,
-                        requires_coding_evidence=True,
-                        estimated_minutes=25,
-                        content={},
+                        content_ready=bool(unit_data),
+                        requires_coding_evidence=unit_data.get("requires_coding_evidence", True) if unit_data else True,
+                        estimated_minutes=unit_data.get("estimated_minutes", 25) if unit_data else 25,
+                        content=unit_data["content"] if unit_data else {},
                     )
                 )
+            elif unit_data:
+                existing_topic.title = unit_data["title"]
+                existing_topic.summary = unit_data["summary"]
+                existing_topic.content_ready = True
+                existing_topic.requires_coding_evidence = unit_data.get("requires_coding_evidence", True)
+                existing_topic.estimated_minutes = unit_data.get("estimated_minutes", 25)
+                existing_topic.content = unit_data["content"]
 
     # 5. Handbook Mini-projects (all 6)
     for slug, order_idx, title, summary, concepts, requirements in MINI_PROJECTS:
@@ -197,5 +212,15 @@ def seed_database(db: Session) -> None:
                     subtopics=subtopics,
                 )
             )
+
+    # 8. Curated DSA Problem Library
+    for pdata in DSA_PROBLEMS:
+        existing_p = db.query(Problem).filter(Problem.slug == pdata["slug"]).first()
+        if existing_p is None:
+            db.add(Problem(**pdata))
+        else:
+            for k, v in pdata.items():
+                if k != "slug":
+                    setattr(existing_p, k, v)
 
     db.commit()

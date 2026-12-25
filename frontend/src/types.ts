@@ -182,6 +182,18 @@ export interface AssessmentItem {
   options: string[];
 }
 
+export interface DryRunStep {
+  step: string;
+  state: string;
+  note: string;
+}
+
+export interface ApproachComparison {
+  brute_force: { code: string; time: string; space: string };
+  optimal: { code: string; time: string; space: string };
+  key_insight?: string;
+}
+
 export interface TopicContent {
   source?: string;
   learning_loop?: string[];
@@ -192,10 +204,38 @@ export interface TopicContent {
   tables?: TopicTable[];
   demos?: TopicDemo[];
   common_mistakes?: TopicMistake[];
+  dry_run_steps?: DryRunStep[];
+  comparison?: ApproachComparison | null;
+  edge_cases?: string[];
+  complexity?: { time: string; space: string };
+  linked_problem_slugs?: string[];
   guided_exercises?: GuidedExercise[];
   independent_exercises?: IndependentExercise[];
   assessment_items?: AssessmentItem[];
   official_links?: Array<{ label: string; url: string }>;
+}
+
+export interface ProblemDetail extends ProblemSummary {
+  description: string;
+  input_format: string;
+  output_format: string;
+  constraints: string[];
+  examples: Array<{ input: string; output: string; explanation?: string }>;
+  starter_code: string;
+  test_cases: Array<{ input: Record<string, unknown>; expected: unknown; hidden?: boolean }>;
+  hints: string[];
+  time_complexity: string;
+  space_complexity: string;
+  edge_cases: string[];
+  external_links: Array<{ label: string; url: string }>;
+}
+
+export interface ProblemSolutions {
+  slug: string;
+  brute_force_solution: { code?: string; time?: string; space?: string };
+  optimal_solution: { code?: string; time?: string; space?: string };
+  time_complexity: string;
+  space_complexity: string;
 }
 
 export interface TopicDetail extends TopicSummary {

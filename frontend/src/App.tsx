@@ -7,6 +7,7 @@ import { ModuleDetailPage } from "./pages/ModuleDetailPage";
 import { TopicDetailPage } from "./pages/TopicDetailPage";
 import { PlaygroundPage } from "./pages/PlaygroundPage";
 import { PracticeArenaPage } from "./pages/PracticeArenaPage";
+import { ProblemDetailPage } from "./pages/ProblemDetailPage";
 import { RevisionCentrePage } from "./pages/RevisionCentrePage";
 import { AITutorPage } from "./pages/AITutorPage";
 import { CareerPrepPage } from "./pages/CareerPrepPage";
@@ -25,6 +26,7 @@ export function App() {
           <Route path="/topics/:slug" element={<TopicDetailPage />} />
           <Route path="/playground" element={<PlaygroundPage />} />
           <Route path="/practice" element={<PracticeArenaPage />} />
+          <Route path="/practice/:slug" element={<ProblemDetailPage />} />
           <Route path="/revision" element={<RevisionCentrePage />} />
           <Route path="/tutor" element={<AITutorPage />} />
           <Route path="/career" element={<CareerPrepPage />} />
