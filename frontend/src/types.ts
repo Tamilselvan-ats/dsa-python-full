@@ -373,6 +373,35 @@ export interface AnalyticsData {
     percent: number;
     content_ready: boolean;
   }>;
+  category_breakdown: Array<{
+    track_slug: string;
+    category: string;
+    total: number;
+    mastered: number;
+    percent: number;
+  }>;
+  difficulty_stats: Array<{
+    difficulty: "easy" | "medium" | "hard";
+    total_problems: number;
+    solved_problems: number;
+    attempts: number;
+    accepted: number;
+    accuracy_percent: number;
+  }>;
+  submission_ratio: {
+    independent_accepted: number;
+    hinted_accepted: number;
+    total_attempts: number;
+  };
+  weakest_topics: Array<{
+    topic_slug: string;
+    topic_title: string;
+    module_code: string;
+    track_slug: string;
+    status: MasteryStatus;
+    failed_attempts: number;
+    best_assessment_score: number | null;
+  }>;
   mistakes_by_category: Array<{ category: string; count: number }>;
   activity_14d: Array<{ date: string; minutes: number; actions: number }>;
 }

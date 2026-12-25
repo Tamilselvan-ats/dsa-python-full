@@ -336,6 +336,79 @@ def get_analytics_summary(db: Session) -> dict:
         secs, acts = daily_map.get(d_str, (0, 0))
         activity_14d.append({"date": d_str, "minutes": secs // 60, "actions": int(acts)})
 
+    # Category-level rollup per track (e.g. Python: foundations, oop, stdlib, runtime)
+    cat_agg: dict[tuple[str, str], dict] = {}
+    for mb in module_breakdown:
+        key = (mb["track_slug"], mb["category"])
+        entry = cat_agg.setdefault(
+            key, {"track_slug": mb["track_slug"], "category": mb["category"], "total": 0, "mastered": 0}
+        )
+        entry["total"] += mb["total"]
+        entry["mastered"] += mb["mastered"]
+    category_breakdown = [
+        {
+            **v,
+            "percent": round((v["mastered"] / v["total"]) * 100, 1) if v["total"] else 0.0,
+        }
+        for v in cat_agg.values()
+    ]
+
+    # Problem accuracy by difficulty & independent vs hinted ratio
+    problems_all = db.query(Problem).all()
+    subs_all = db.query(Submission).filter(Submission.problem_id.is_not(None)).all()
+    prob_diff = {p.id: p.difficulty for p in problems_all}
+    diff_stats: dict[str, dict] = {
+        d: {"difficulty": d, "total_problems": 0, "solved_problems": 0, "attempts": 0, "accepted": 0, "accuracy_percent": 0.0}
+        for d in ("easy", "medium", "hard")
+    }
+    for p in problems_all:
+        if p.difficulty in diff_stats:
+            diff_stats[p.difficulty]["total_problems"] += 1
+    solved_by_diff: dict[str, set[int]] = {"easy": set(), "medium": set(), "hard": set()}
+    indep_accepted = 0
+    hinted_accepted = 0
+    for s in subs_all:
+        d = prob_diff.get(s.problem_id)
+        if d in diff_stats:
+            diff_stats[d]["attempts"] += 1
+            if s.is_accepted:
+                diff_stats[d]["accepted"] += 1
+                solved_by_diff[d].add(s.problem_id)
+                if s.used_hint:
+                    hinted_accepted += 1
+                else:
+                    indep_accepted += 1
+    for d in ("easy", "medium", "hard"):
+        diff_stats[d]["solved_problems"] = len(solved_by_diff[d])
+        att = diff_stats[d]["attempts"]
+        diff_stats[d]["accuracy_percent"] = round((diff_stats[d]["accepted"] / att) * 100, 1) if att else 0.0
+
+    # Weakest topics list
+    weak_rows = (
+        db.query(TopicProgress)
+        .options(joinedload(TopicProgress.topic).joinedload(Topic.module))
+        .filter(
+            (TopicProgress.status == MasteryStatus.NEEDS_REVISION)
+            | (TopicProgress.failed_attempts > 0)
+        )
+        .order_by(TopicProgress.failed_attempts.desc(), TopicProgress.best_assessment_score.asc())
+        .limit(10)
+        .all()
+    )
+    weakest_topics = [
+        {
+            "topic_slug": tp.topic.slug,
+            "topic_title": tp.topic.title,
+            "module_code": tp.topic.module.code,
+            "track_slug": tp.topic.module.track.slug if tp.topic.module and tp.topic.module.track else "",
+            "status": tp.status,
+            "failed_attempts": tp.failed_attempts,
+            "best_assessment_score": tp.best_assessment_score,
+        }
+        for tp in weak_rows
+        if tp.topic and tp.topic.module
+    ]
+
     return {
         "streak_days": compute_streak_days(db),
         "total_time_minutes": total_time_seconds // 60,
@@ -346,6 +419,14 @@ def get_analytics_summary(db: Session) -> dict:
         "dsa": dsa_stats,
         "state_distribution": state_distribution,
         "module_breakdown": module_breakdown,
+        "category_breakdown": category_breakdown,
+        "difficulty_stats": list(diff_stats.values()),
+        "submission_ratio": {
+            "independent_accepted": indep_accepted,
+            "hinted_accepted": hinted_accepted,
+            "total_attempts": len(subs_all),
+        },
+        "weakest_topics": weakest_topics,
         "mistakes_by_category": mistakes_by_category,
         "activity_14d": activity_14d,
     }

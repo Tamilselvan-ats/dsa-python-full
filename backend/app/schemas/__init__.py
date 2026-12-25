@@ -199,6 +199,26 @@ class MistakeOut(BaseModel):
     created_at: datetime
 
 
+class MistakeCreateIn(BaseModel):
+    category: str = Field(default="logic", min_length=1, max_length=80)
+    description: str = Field(min_length=2, max_length=500)
+    fix_note: str | None = Field(default=None, max_length=500)
+    topic_slug: str | None = None
+    problem_slug: str | None = None
+
+
+class MistakeUpdateIn(BaseModel):
+    resolved: bool | None = None
+    fix_note: str | None = Field(default=None, max_length=500)
+
+
+class ManualRevisionCreateIn(BaseModel):
+    title: str = Field(min_length=2, max_length=220)
+    track_slug: str = Field(default="python", pattern="^(python|dsa|career)$")
+    due_in_days: int = Field(default=0, ge=0, le=365)
+    priority_boost: int = Field(default=1, ge=0, le=5)
+
+
 class CareerItemOut(BaseModel):
     slug: str
     item_type: str

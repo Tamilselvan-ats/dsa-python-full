@@ -124,6 +124,32 @@ export const api = {
   revision: () => request<RevisionData>("/revision"),
   reviewRevisionItem: (id: number, rating: number) =>
     request(`/revision/${id}/review?rating=${rating}`, { method: "POST" }),
+  createManualRevision: (payload: {
+    title: string;
+    track_slug: "python" | "dsa" | "career";
+    due_in_days?: number;
+    priority_boost?: number;
+  }) =>
+    request("/revision/manual", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  deleteRevisionItem: (id: number) =>
+    request(`/revision/${id}`, { method: "DELETE" }),
+  createMistake: (payload: {
+    category: string;
+    description: string;
+    fix_note?: string;
+  }) =>
+    request("/revision/mistakes", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  updateMistake: (id: number, payload: { resolved?: boolean; fix_note?: string }) =>
+    request(`/revision/mistakes/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
   career: () => request<CareerItem[]>("/career"),
   updateCareer: (slug: string, payload: { status?: string; notes?: string }) =>
     request<CareerItem>(`/career/${slug}`, {

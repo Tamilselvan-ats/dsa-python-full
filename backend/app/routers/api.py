@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session, joinedload
@@ -34,9 +34,12 @@ from app.schemas import (
     ChecklistItemOut,
     ChecklistToggleIn,
     ImportBackupIn,
+    ManualRevisionCreateIn,
     MiniProjectOut,
     MiniProjectUpdateIn,
+    MistakeCreateIn,
     MistakeOut,
+    MistakeUpdateIn,
     ModuleDetailOut,
     ModuleSummaryOut,
     ProblemDetailOut,
@@ -874,6 +877,121 @@ def review_revision_item(
         "ease_factor": updated.ease_factor,
         "repetitions": updated.repetitions,
     }
+
+
+@router.post("/revision/manual", response_model=RevisionItemOut)
+def create_manual_revision(
+    payload: ManualRevisionCreateIn, db: Session = Depends(get_db)
+) -> RevisionItemOut:
+    now = datetime.now(UTC)
+    due = now + timedelta(days=payload.due_in_days)
+    # Generate a unique synthetic negative/timestamp entity_id for manual items
+    max_manual = (
+        db.query(RevisionItem.entity_id)
+        .filter(RevisionItem.entity_type == "manual")
+        .order_by(RevisionItem.entity_id.desc())
+        .first()
+    )
+    next_id = (max_manual[0] + 1) if max_manual else 1
+    item = RevisionItem(
+        entity_type="manual",
+        entity_id=next_id,
+        title=payload.title.strip(),
+        track_slug=payload.track_slug,
+        ease_factor=2.5,
+        interval_days=max(1, payload.due_in_days),
+        repetitions=0,
+        priority_boost=payload.priority_boost,
+        due_at=due,
+    )
+    db.add(item)
+    db.commit()
+    db.refresh(item)
+    return RevisionItemOut(
+        id=item.id,
+        entity_type=item.entity_type,
+        entity_id=item.entity_id,
+        title=item.title,
+        track_slug=item.track_slug,
+        ease_factor=item.ease_factor,
+        interval_days=item.interval_days,
+        repetitions=item.repetitions,
+        priority_boost=item.priority_boost,
+        due_at=item.due_at,
+        last_reviewed_at=item.last_reviewed_at,
+        last_rating=item.last_rating,
+        is_overdue=due <= now,
+    )
+
+
+@router.delete("/revision/{item_id}")
+def delete_revision_item(item_id: int, db: Session = Depends(get_db)) -> dict[str, Any]:
+    item = db.query(RevisionItem).filter(RevisionItem.id == item_id).first()
+    if item is None:
+        raise HTTPException(status_code=404, detail="Revision item not found")
+    db.delete(item)
+    db.commit()
+    return {"deleted": True, "id": item_id}
+
+
+@router.post("/revision/mistakes", response_model=MistakeOut)
+def create_mistake(payload: MistakeCreateIn, db: Session = Depends(get_db)) -> MistakeOut:
+    topic_id = None
+    problem_id = None
+    if payload.topic_slug:
+        t = db.query(Topic).filter(Topic.slug == payload.topic_slug).first()
+        if t:
+            topic_id = t.id
+    if payload.problem_slug:
+        p = db.query(Problem).filter(Problem.slug == payload.problem_slug).first()
+        if p:
+            problem_id = p.id
+    m = Mistake(
+        topic_id=topic_id,
+        problem_id=problem_id,
+        category=payload.category.strip().lower(),
+        description=payload.description.strip(),
+        fix_note=payload.fix_note.strip() if payload.fix_note else None,
+        resolved=False,
+    )
+    db.add(m)
+    db.commit()
+    db.refresh(m)
+    return MistakeOut(
+        id=m.id,
+        topic_id=m.topic_id,
+        problem_id=m.problem_id,
+        category=m.category,
+        description=m.description,
+        fix_note=m.fix_note,
+        resolved=m.resolved,
+        created_at=m.created_at,
+    )
+
+
+@router.patch("/revision/mistakes/{mistake_id}", response_model=MistakeOut)
+def update_mistake(
+    mistake_id: int, payload: MistakeUpdateIn, db: Session = Depends(get_db)
+) -> MistakeOut:
+    m = db.query(Mistake).filter(Mistake.id == mistake_id).first()
+    if m is None:
+        raise HTTPException(status_code=404, detail="Mistake not found")
+    if payload.resolved is not None:
+        m.resolved = payload.resolved
+    if payload.fix_note is not None:
+        m.fix_note = payload.fix_note.strip() or None
+    db.commit()
+    db.refresh(m)
+    return MistakeOut(
+        id=m.id,
+        topic_id=m.topic_id,
+        problem_id=m.problem_id,
+        category=m.category,
+        description=m.description,
+        fix_note=m.fix_note,
+        resolved=m.resolved,
+        created_at=m.created_at,
+    )
 
 
 @router.get("/career", response_model=list[CareerItemOut])
